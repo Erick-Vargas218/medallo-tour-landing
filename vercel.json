@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    { "source": "/scripts/:path*", "destination": "/", "permanent": false },
+    { "source": "/tests/:path*", "destination": "/", "permanent": false },
+    { "source": "/.env.example", "destination": "/", "permanent": false }
+  ],
   "headers": [
     {
       "source": "/:path*",
@@ -24,6 +29,21 @@
           "key": "Permissions-Policy",
           "value": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
         }
+      ]
+    },
+    {
+      "source": "/(pedido|operacion).html",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/api/:path*",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "X-Robots-Tag", "value": "noindex" }
       ]
     }
   ]

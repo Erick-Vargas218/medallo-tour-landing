@@ -1,0 +1,189 @@
+# Carrito y anticipos con Bold
+
+El cliente arma un carrito con varios servicios, paga **solo la suma de los anticipos**
+en el checkout alojado de Bold (API de links de pago) y recibe una orden en estado
+**“Anticipo recibido · Pendiente de revisión”**. Operación confirma cada servicio y el
+saldo se cobra en persona (efectivo o datáfono).
+
+> Pago aprobado ≠ reserva confirmada. El anticipo se acredita con Bold; la reserva la
+> confirma operación servicio por servicio.
+
+## Estado actual
+
+| Parte | Estado |
+|---|---|
+| Catálogo y reglas (`js/catalog.js`) | Implementado. Mismo cálculo en navegador y servidor. |
+| Carrito (`js/cart.js`) | Implementado. ES/EN, claro/oscuro, móvil, teclado. |
+| Órdenes, intentos de pago, webhook (`api/`) | Implementado y probado con el simulador y con pruebas automáticas. |
+| Página privada de la orden (`pedido.html`) | Implementada. |
+| Operación (`operacion.html`) | Implementada. |
+| Conexión real con Bold | **Pendiente**: no hay llaves configuradas; no se ha probado contra el sandbox de Bold. |
+| Base de datos de Vercel | **Pendiente**: no hay `DATABASE_URL` configurada. |
+| Producción | **Bloqueada** hasta completar la lista de la sección 6. |
+
+## 1. Cómo funciona
+
+1. `POST /api/checkout`: el servidor recalcula cada servicio con el catálogo (ignora
+   importes enviados por el navegador), compara con el total que vio el cliente
+   (`PRICE_CHANGED` si difiere), guarda la orden con copia de la tarifa aplicada y crea
+   un link de Bold por el anticipo total.
+2. El navegador va a `checkout.bold.co`. Bold devuelve al cliente a
+   `/pedido.html?pedido=<id>`. **Esa redirección no acredita nada.**
+3. El pago se acredita solo por:
+   - el webhook de Bold (`POST /api/bold-webhook`) con firma válida, comercio, importe
+     y moneda correctos; o
+   - una consulta del servidor a `GET /online/link/v1/{LNK}` que devuelve `PAID` con el
+     importe correcto (página de la orden, panel de operación).
+4. En el ambiente de pruebas Bold firma los webhooks con llave vacía (cualquiera podría
+   falsificarlos), así que en pruebas cada webhook aprobado se confirma con la API.
+   Además, Bold **no envía webhooks automáticos** para transacciones de prueba: el
+   estado llega por consulta.
+
+### Estados (separados)
+
+| Concepto | Estados |
+|---|---|
+| Anticipo (orden) | pendiente · en proceso · pagado · anulado |
+| Reserva (cada servicio) | pendiente de revisión · confirmada · requiere ajuste · cancelada |
+| Saldo presencial (cada servicio) | pendiente · parcial · cobrado · no aplica |
+| Devolución (cada servicio) | sin devolución · por decidir · parcial · devuelta · no se devuelve |
+
+Cancelar un servicio **no** registra una devolución: la deja “por decidir”. Operación
+registra después la devolución realizada (monto, medio y nota) o la decisión de no devolver.
+
+### Reintentos, doble clic y resultados inciertos
+
+- Cada carrito usa una llave de idempotencia y un token de acceso generados en el
+  navegador. Repetir la solicitud devuelve la misma orden y el mismo link.
+- Solo puede existir un intento de pago abierto por orden (índice único en la base).
+- Si Bold no responde al crear el link, ese intento queda “incierto” y nunca se entrega
+  al cliente; el reintento crea otro con referencia nueva.
+- Antes de reemplazar un link por vencimiento, se consulta Bold: si está `PROCESSING`
+  (PSE) no se crea otro.
+- Si llegara un segundo pago aprobado para la misma orden, se marca la alerta
+  “Pago duplicado: revisar devolución” en operación.
+- Notificaciones repetidas (mismo `id`) se ignoran; un rechazo tardío no revierte un pago.
+
+## 2. Archivos
+
+```text
+js/catalog.js          Tarifas, anticipos, validaciones (compartido)
+js/cart.js             Carrito y pago (módulo cargado por index.html)
+js/order.js, pedido.html   Página privada de la orden
+js/ops.js, operacion.html  Panel de operación
+js/page.js             Idioma/tema de páginas secundarias
+css/commerce.css       Estilos nuevos (usa las variables de styles.css)
+api/*.js               Funciones de Vercel (config, checkout, order, bold-webhook, admin/[op])
+api/_lib/              Lógica del servidor (no se publica como archivo estático)
+scripts/               Servidor local, base de datos, contraseñas, prueba de Bold
+tests/                 Pruebas automáticas (SQLite y PostgreSQL vía PGlite)
+```
+
+Para cambiar una tarifa: editar `js/catalog.js` **y** el texto visible en `index.html` /
+`js/main.js`. `npm test` falla si no coinciden. Sube `CATALOG_VERSION` al cambiar tarifas.
+
+## 3. Desarrollo local
+
+```bash
+npm install
+cp .env.example .env.local   # BOLD_MOCK=true usa el simulador local de Bold
+npm run admin:password -- tu-usuario operator   # pega la salida en ADMIN_USERS
+npm run dev                  # http://127.0.0.1:4173
+npm test
+```
+
+El simulador (`/__mock-bold/…`) permite aprobar, rechazar, dejar en proceso o aprobar
+sin webhook. Está bloqueado en Vercel.
+
+## 4. Variables de entorno (Vercel › Settings › Environment Variables)
+
+Configura **Preview** (pruebas) y **Production** por separado. Nunca copies llaves al
+repositorio ni al chat.
+
+| Variable | Preview (pruebas) | Production |
+|---|---|---|
+| `DATABASE_URL` | Base PostgreSQL de pruebas | Base PostgreSQL de producción (distinta) |
+| `APP_ORIGIN` | opcional (se agrega el dominio del preview) | `https://www.medallotour.com` (y la variante sin www si se usa) |
+| `PAYMENTS_ENABLED` | `true` | `false` hasta completar la sección 6 |
+| `BOLD_ENV` | `test` | `production` (obligatorio; producción rechaza `test`) |
+| `BOLD_IDENTITY_KEY` | Llave de identidad **de pruebas** del Botón de pagos | Llave de identidad de producción |
+| `BOLD_SECRET_KEY` | (no se usa para firmar en pruebas) | Llave secreta de producción |
+| `BOLD_MERCHANT_ID` | opcional | Obligatorio (`data.merchant_id` del webhook) |
+| `BOOKING_POLICY_VERSION` | opcional | Obligatorio: versión aprobada de las condiciones |
+| `BOLD_LINK_MINUTES` | `30` | `30` |
+| `ADMIN_USERS` | `usuario:operator:hash;…` | igual (una entrada por persona) |
+| `ADMIN_SESSION_SECRET` | 32+ caracteres aleatorios | otro valor distinto |
+
+Base de datos: crea PostgreSQL desde Vercel › Storage (Marketplace, por ejemplo Neon) en
+el equipo `topsale-3582`, usa la cadena **con pooling**, y ejecuta una vez por base:
+
+```bash
+DATABASE_URL="…" npm run db:init
+```
+
+## 5. Bold: configuración y pruebas
+
+En el panel de Bold (cuenta de Medallo Tour) › Integraciones:
+
+1. **Llaves**: el link de pagos usa las llaves del **Botón de pagos**. Copia la llave de
+   identidad de pruebas a `BOLD_IDENTITY_KEY` (Preview). No regeneres llaves sin revisar
+   qué otras integraciones las usan: regenerar invalida las existentes.
+2. **Prueba de humo** (crea un link de 1.000 COP en el sandbox y lo consulta):
+   `BOLD_ENV=test BOLD_IDENTITY_KEY=… npm run bold:smoke`
+   Verifica: que el link se crea, que `expiration_date` vuelve con la hora esperada
+   (la documentación dice nanosegundos, pero sus ejemplos parecen milisegundos) y que la
+   referencia devuelta es la enviada.
+3. **Webhook de producción**: `https://www.medallotour.com/api/bold-webhook`, eventos de
+   venta y anulación.
+4. **Webhook de pruebas**: Bold permite uno por comercio; las transacciones de prueba no
+   lo disparan. Usa “Probar el webhook” (pide la llave de identidad de pruebas del
+   Botón de pagos). Ese evento de ejemplo no corresponde a una orden: debe responder 200
+   y quedar registrado como “sin coincidencia”.
+   Si el preview tiene *Deployment Protection* de Vercel, Bold recibirá 401: usa
+   *Protection Bypass for Automation* o prueba en un dominio sin protección.
+5. **Recorrido en Preview** con datos de prueba de Bold:
+   - Aprobada: VISA `4111 1111 1111 1111` o Mastercard `5100 0100 0000 0015`
+   - Rechazada: `4970 1100 0000 0062` · Fallida: `5204 7300 0000 8404`
+   - PSE: “banco que aprueba / rechaza / simula error”.
+   Comprueba: aprobado → “Anticipo recibido · Pendiente de revisión”; rechazado → permite
+   reintentar; PSE pendiente → “Pago en proceso”; doble clic → un solo link.
+
+Puntos de la documentación de Bold que deben confirmarse en el sandbox:
+
+- Unidad de `expiration_date` (se envía número entero en nanosegundos).
+- Si `data.metadata.reference` del webhook trae nuestra referencia o el `LNK_…` (el
+  servidor acepta ambos).
+- Formato de errores HTTP de la API de links.
+
+## 6. Antes de producción (lista de verificación)
+
+- [ ] Cuenta de Bold correcta (Medallo Tour), Botón de pagos activo y llaves de
+      producción activadas/certificadas.
+- [ ] `npm run bold:smoke` correcto con llaves de prueba y recorrido completo en Preview.
+- [ ] Base PostgreSQL de producción creada, `db:init` ejecutado, respaldos activos.
+- [ ] Variables de Production completas (`/operacion.html` muestra lo que falte).
+- [ ] Webhook de producción registrado y probado con un pago real de bajo valor y su
+      anulación/devolución.
+- [ ] Condiciones de reserva aprobadas (texto en `js/cart.js`, `policyList`) y
+      `BOOKING_POLICY_VERSION` definido. Hoy dicen: anticipo ahora, saldo presencial,
+      confirmación por el equipo, y **si no se confirma un servicio se ofrece otra fecha
+      o la devolución de su anticipo** — confirmar que es la política deseada.
+- [ ] Revisar la línea “Cancelación gratis hasta 24 horas antes” de Santa Fe, Río Claro
+      y Coffee: aclarar si el anticipo se devuelve.
+- [ ] Personas de operación con su propio usuario (`ADMIN_USERS`).
+- [ ] `PAYMENTS_ENABLED=true` en Production.
+
+## 7. Pendientes del negocio (no se cobran en línea)
+
+- **Chiva Rumbera** (proveedor Pablo, anticipo 25.000/persona): falta el precio total.
+  La tarjeta sigue mostrando 75.000, valor no confirmado con este proveedor.
+- **Silleteros** y **Tour de Pablo**: falta confirmar proveedor y anticipo.
+- **Parapente**: la tabla del proveedor (350.000 / 20.000) no corresponde a la
+  modalidad publicada desde 220.000.
+- **Vuelta a Oriente** (145.000 / 20.000): no está en el catálogo publicado.
+- **Niños y bebés** de Santa Fe, Río Claro y Coffee: no hay anticipos definidos; la
+  reserva en línea exige confirmar la edad mínima y los menores van por WhatsApp.
+- **Grupos grandes**: Shopping y Noche > 4 personas, aeropuerto > 19 → cotización.
+- **Río Claro en festivos**: el calendario en línea solo permite miércoles a domingo.
+- **Avisos a operación**: no hay correo/WhatsApp automático al recibir un anticipo; se
+  revisa en `/operacion.html` (filtro “Por revisar”).

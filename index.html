@@ -40,6 +40,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/commerce.css">
 
   <!-- Datos estructurados para SEO: búsquedas de "medallo tour" / "medallo tours" -->
   <script type="application/ld+json">
@@ -167,7 +168,7 @@
           <div class="tricolor-dots" aria-hidden="true"><span class="d-yellow"></span><span class="d-blue"></span><span class="d-red"></span></div>
           <p class="kicker" data-i18n="tours.kicker">Paquetes y servicios</p>
           <h2 class="section-title"><span data-i18n="tours.t1">NUESTROS</span> <span class="accent" data-i18n="tours.t2">TOURS</span></h2>
-          <p class="section-lead" data-i18n="tours.lead">Precios por persona en pesos colombianos. Toca “Ver detalles” para conocer todo lo que incluye cada experiencia y reserva por WhatsApp.</p>
+          <p class="section-lead" data-i18n="tours.lead">Precios en pesos colombianos, por persona o por grupo según el servicio. Toca “Ver detalles” para conocer todo lo que incluye cada experiencia. Agrega varios tours al carrito y paga solo el anticipo, o reserva por WhatsApp.</p>
           <p class="tours-assist">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v6M9 11h6"/></svg>
             <span data-i18n="tours.assist">Todos nuestros tours incluyen tarjeta de asistencia médica.</span>
@@ -287,7 +288,7 @@
           <article class="tour-card reveal">
             <div class="tour-media">
               <img src="assets/img/noche-paisa.jpg" alt="Vista nocturna de Medellín desde un mirador" loading="lazy">
-              <span class="tour-price"><small class="from" data-i18n="t.from">Desde</small> $85.000 <small data-i18n="t.unit">COP · por persona</small></span>
+              <span class="tour-price">$340.000 <small data-i18n="t.unitgroup4">COP · por grupo de hasta 4 personas</small></span>
               <span class="tour-loc" data-i18n="t.miradores">Miradores</span>
             </div>
             <div class="tour-body">
@@ -308,7 +309,7 @@
           <article class="tour-card reveal">
             <div class="tour-media">
               <img src="assets/img/shopping-paisa.jpg" alt="Centro Comercial Palacio Nacional en el centro de Medellín" loading="lazy">
-              <span class="tour-price"><small class="from" data-i18n="t.from">Desde</small> $85.000 <small data-i18n="t.unit">COP · por persona</small></span>
+              <span class="tour-price"><small class="from" data-i18n="t.from">Desde</small> $280.000 <small data-i18n="t.unitgroup4h">COP · por grupo · 4 horas</small></span>
               <span class="tour-loc">El Hueco · Guayabal · Mayorca</span>
             </div>
             <div class="tour-body">
@@ -706,5 +707,6 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
   <script src="js/main.js"></script>
+  <script type="module" src="js/cart.js"></script>
 </body>
 </html>

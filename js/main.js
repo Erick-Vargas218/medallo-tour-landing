@@ -104,8 +104,8 @@
     'tours.t1':     ['NUESTROS', 'OUR'],
     'tours.t2':     ['TOURS', 'TOURS'],
     'tours.lead':   [
-      'Precios por persona en pesos colombianos. Toca “Ver detalles” para conocer todo lo que incluye cada experiencia y reserva por WhatsApp.',
-      'Prices per person in Colombian pesos (COP). Tap “See details” to explore everything each experience includes, and book on WhatsApp.'
+      'Precios en pesos colombianos, por persona o por grupo según el servicio. Toca “Ver detalles” para conocer todo lo que incluye cada experiencia. Agrega varios tours al carrito y paga solo el anticipo, o reserva por WhatsApp.',
+      'Prices in Colombian pesos (COP), per person or per group depending on the service. Tap “See details” to explore everything each experience includes. Add several tours to your cart and pay only the deposit, or book on WhatsApp.'
     ],
     'tours.assist': [
       'Todos nuestros tours incluyen tarjeta de asistencia médica.',
@@ -116,6 +116,8 @@
     't.adultunit': ['COP · adulto', 'COP · adult'],
     't.unitgroup': ['COP · por persona', 'COP · per person'],
     't.unitpax':   ['COP · por grupo', 'COP · per group'],
+    't.unitgroup4':  ['COP · por grupo de hasta 4 personas', 'COP · per group of up to 4 people'],
+    't.unitgroup4h': ['COP · por grupo · 4 horas', 'COP · per group · 4 hours'],
     't.from':      ['Desde', 'From'],
     't.book':      ['Reservar', 'Book now'],
     't.details':   ['Ver detalles', 'See details'],
@@ -261,7 +263,7 @@
   };
 
   var SHARED_BOOKING_TERMS = [
-    ['Reserva sin anticipo: paga el día del tour.', 'Book without a deposit: pay on the day of the tour.'],
+    ['Reserva por WhatsApp o en línea pagando solo el anticipo; el saldo se paga el día del tour.', 'Book on WhatsApp or online by paying only the deposit; the balance is paid on the day of the tour.'],
     ['Cancelación gratis hasta 24 horas antes.', 'Free cancellation up to 24 hours before the tour.'],
     ['Atención 24/7 por WhatsApp.', '24/7 support on WhatsApp.']
   ];
@@ -377,7 +379,7 @@
 
     noche: {
       img: 'assets/img/noche-paisa.jpg',
-      price: ['Desde $85.000 COP · por persona', 'From $85,000 COP · per person'],
+      price: ['$340.000 COP por grupo de hasta 4 personas', '$340,000 COP per group of up to 4 people'],
       meta: [
         { l: ['Duración', 'Duration'], v: ['5 horas · recorrido 100% nocturno', '5 hours · fully at night'] },
         { l: ['Lugar', 'Location'], v: ['Pueblito Paisa → Mirador El Cielo', 'Pueblito Paisa → El Cielo viewpoint'] },
@@ -402,14 +404,24 @@
       ],
       tips: [
         ['Lleva chaqueta o abrigo ligero: las noches en los miradores son frescas.', 'Bring a jacket or light coat: nights at the viewpoints are chilly.']
+      ],
+      pax: {
+        caption: ['Tarifa por grupo', 'Group rate'],
+        head: [['Personas', 'People'], ['Total', 'Total'], ['Anticipo en línea', 'Online deposit'], ['Saldo el día del tour', 'Balance on the day']],
+        rows: [
+          [['1 – 4', '1 – 4'], ['$340.000', '$340,000'], ['$40.000', '$40,000'], ['$300.000', '$300,000']]
+        ]
+      },
+      notes: [
+        ['El precio es el mismo para 1, 2, 3 o 4 personas. Para grupos más grandes, cotiza por WhatsApp.', 'The price is the same for 1, 2, 3 or 4 people. For larger groups, ask for a quote on WhatsApp.']
       ]
     },
 
     shop: {
       img: 'assets/img/shopping-paisa.jpg',
-      price: ['Desde $85.000 COP · por persona', 'From $85,000 COP · per person'],
+      price: ['Desde $280.000 COP por grupo · 4 horas', 'From $280,000 COP per group · 4 hours'],
       meta: [
-        { l: ['Duración', 'Duration'], v: ['≈ 5 h 45 min (medio día)', '≈ 5h 45min (half day)'] },
+        { l: ['Duración', 'Duration'], v: ['4 horas', '4 hours'] },
         { l: ['Lugar', 'Location'], v: ['El Hueco → Guayabal → Mayorca Mega Plaza (Sabaneta)', 'El Hueco → Guayabal → Mayorca Mega Plaza (Sabaneta)'] },
         { l: ['Punto de salida', 'Meeting point'], v: ['Recogida en tu hospedaje, según la ruta del día', 'Pickup at your stay, depending on the day’s route'] }
       ],
@@ -437,8 +449,17 @@
         ['Lleva una maleta extra o plegable para tus compras.', 'Bring an extra or foldable bag for your purchases.'],
         ['Usa ropa cómoda y calzado cerrado.', 'Wear comfortable clothes and closed shoes.']
       ],
+      pax: {
+        caption: ['Tarifa por grupo · servicio de 4 horas', 'Group rate · 4-hour service'],
+        head: [['Personas', 'People'], ['Total', 'Total'], ['Anticipo en línea', 'Online deposit'], ['Saldo el día del tour', 'Balance on the day']],
+        rows: [
+          [['1 – 2', '1 – 2'], ['$280.000', '$280,000'], ['$100.000', '$100,000'], ['$180.000', '$180,000']],
+          [['3 – 4', '3 – 4'], ['$340.000', '$340,000'], ['$160.000', '$160,000'], ['$180.000', '$180,000']]
+        ]
+      },
       notes: [
-        ['No opera los domingos (El Hueco está cerrado).', 'Not available on Sundays (El Hueco is closed).']
+        ['No opera los domingos (El Hueco está cerrado).', 'Not available on Sundays (El Hueco is closed).'],
+        ['Para grupos de más de 4 personas, cotiza por WhatsApp.', 'For groups of more than 4 people, ask for a quote on WhatsApp.']
       ]
     },
 
@@ -681,13 +702,13 @@
       ],
       pax: {
         caption: ['Tarifas según cantidad de pasajeros (PAX)', 'Rates by number of passengers (PAX)'],
-        head: [['Pasajeros', 'Passengers'], ['Precio por trayecto', 'Price per trip']],
+        head: [['Pasajeros', 'Passengers'], ['Precio por trayecto', 'Price per trip'], ['Anticipo en línea', 'Online deposit'], ['Saldo', 'Balance']],
         rows: [
-          [['1 – 4 PAX', '1 – 4 PAX'], ['$165.000 COP', '$165,000 COP']],
-          [['1 – 7 PAX', '1 – 7 PAX'], ['$300.000 COP', '$300,000 COP']],
-          [['1 – 10 PAX', '1 – 10 PAX'], ['$375.000 COP', '$375,000 COP']],
-          [['1 – 15 PAX', '1 – 15 PAX'], ['$440.000 COP', '$440,000 COP']],
-          [['1 – 19 PAX', '1 – 19 PAX'], ['$500.000 COP', '$500,000 COP']]
+          [['1 – 4 PAX', '1 – 4 PAX'], ['$165.000', '$165,000'], ['$45.000', '$45,000'], ['$120.000', '$120,000']],
+          [['5 – 7 PAX', '5 – 7 PAX'], ['$300.000', '$300,000'], ['$80.000', '$80,000'], ['$220.000', '$220,000']],
+          [['8 – 10 PAX', '8 – 10 PAX'], ['$375.000', '$375,000'], ['$105.000', '$105,000'], ['$270.000', '$270,000']],
+          [['11 – 15 PAX', '11 – 15 PAX'], ['$440.000', '$440,000'], ['$120.000', '$120,000'], ['$320.000', '$320,000']],
+          [['16 – 19 PAX', '16 – 19 PAX'], ['$500.000', '$500,000'], ['$150.000', '$150,000'], ['$350.000', '$350,000']]
         ]
       }
     }
@@ -772,6 +793,11 @@
     html += '<p class="tm-assist">' +
       '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v6M9 11h6"/></svg>' +
       LBL.assist[idx] + '</p>';
+
+    // Carrito (js/cart.js): solo para servicios con reglas de cobro completas
+    if (window.MTCart && window.MTCart.isBookable(openKey)) {
+      html += '<button type="button" class="btn btn-yellow tm-cta" data-add-cart="' + openKey + '">' + window.MTCart.label() + '</button>';
+    }
 
     html += '<a class="btn btn-red tm-cta" href="' + waHref(openKey, currentLang) + '" target="_blank" rel="noopener">' +
       WA_ICON + '<span>' + LBL.book[idx] + '</span></a>';

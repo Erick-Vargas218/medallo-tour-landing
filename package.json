@@ -1,0 +1,22 @@
+{
+  "name": "medallo-tour-landing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local scripts/dev-server.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "db:init": "node --env-file-if-exists=.env.local scripts/init-db.mjs",
+    "admin:password": "node scripts/hash-password.mjs",
+    "bold:smoke": "node --env-file-if-exists=.env.local scripts/bold-smoke.mjs"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}
