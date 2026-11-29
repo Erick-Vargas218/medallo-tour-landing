@@ -103,6 +103,7 @@ repositorio ni al chat.
 | Variable | Preview (pruebas) | Production |
 |---|---|---|
 | `DATABASE_URL` | Base PostgreSQL de pruebas | Base PostgreSQL de producción (distinta) |
+| `DATABASE_CA_CERT` | Certificado de Supabase (PEM) | Igual (del proyecto de producción) |
 | `APP_ORIGIN` | opcional (se agrega el dominio del preview) | `https://www.medallotour.com` (y la variante sin www si se usa) |
 | `PAYMENTS_ENABLED` | `true` | `false` hasta completar la sección 6 |
 | `BOLD_ENV` | `test` | `production` (obligatorio; producción rechaza `test`) |
@@ -114,11 +115,18 @@ repositorio ni al chat.
 | `ADMIN_USERS` | `usuario:operator:hash;…` | igual (una entrada por persona) |
 | `ADMIN_SESSION_SECRET` | 32+ caracteres aleatorios | otro valor distinto |
 
-Base de datos: crea PostgreSQL desde Vercel › Storage (Marketplace, por ejemplo Neon) en
-el equipo `topsale-3582`, usa la cadena **con pooling**, y ejecuta una vez por base:
+Base de datos: un proyecto de **Supabase** por ambiente (Preview y Production
+separados), región East US (North Virginia), cerca de las funciones de Vercel (`iad1`).
+
+- `DATABASE_URL`: Connect › **Transaction pooler** (puerto 6543), con la contraseña de la base.
+- `DATABASE_CA_CERT`: Database Settings › SSL Configuration › Download certificate
+  (contenido completo del archivo). La conexión se verifica con ese certificado.
+- `db:init` crea las tablas, activa RLS y quita los permisos de `anon` y
+  `authenticated`: la API pública de Supabase no puede leer ni escribir las órdenes.
+  Solo el servidor (usuario dueño) accede. No crees políticas RLS para estas tablas.
 
 ```bash
-DATABASE_URL="…" npm run db:init
+DATABASE_URL="…" DATABASE_CA_CERT="$(cat supabase-ca.crt)" npm run db:init
 ```
 
 ## 5. Bold: configuración y pruebas

@@ -101,11 +101,11 @@ test('Configuración: producción exige llaves de producción y base de datos', 
   assert.ok(prod.missing.includes('DATABASE_URL'));
   const mock = configuration({ VERCEL: '1', VERCEL_ENV: 'preview', BOLD_MOCK: 'true', PAYMENTS_ENABLED: 'true', DATABASE_URL: 'x', VERCEL_URL: 'a.vercel.app' });
   assert.equal(mock.paymentsEnabled, false, 'el simulador nunca funciona en Vercel');
-  const preview = configuration({ VERCEL: '1', VERCEL_ENV: 'preview', PAYMENTS_ENABLED: 'true', DATABASE_URL: 'x', BOLD_IDENTITY_KEY: 'k', VERCEL_BRANCH_URL: 'b.vercel.app' });
+  const preview = configuration({ VERCEL: '1', VERCEL_ENV: 'preview', PAYMENTS_ENABLED: 'true', DATABASE_URL: 'x', DATABASE_CA_CERT: 'pem', BOLD_IDENTITY_KEY: 'k', VERCEL_BRANCH_URL: 'b.vercel.app' });
   assert.equal(preview.paymentsEnabled, true);
   assert.equal(preview.webhookSecret, '', 'pruebas: Bold firma con llave vacía');
   assert.deepEqual(preview.allowedOrigins, ['https://b.vercel.app']);
-  const full = configuration({ VERCEL: '1', VERCEL_ENV: 'production', PAYMENTS_ENABLED: 'true', APP_ORIGIN: 'https://www.medallotour.com', DATABASE_URL: 'x',
+  const full = configuration({ VERCEL: '1', VERCEL_ENV: 'production', PAYMENTS_ENABLED: 'true', APP_ORIGIN: 'https://www.medallotour.com', DATABASE_URL: 'x?sslmode=require',
     BOLD_ENV: 'production', BOLD_IDENTITY_KEY: 'k', BOLD_SECRET_KEY: 's', BOLD_MERCHANT_ID: 'm', BOOKING_POLICY_VERSION: 'v1' });
   assert.equal(full.paymentsEnabled, true);
   assert.equal(full.webhookSecret, 's');

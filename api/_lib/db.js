@@ -107,8 +107,35 @@ export const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS audit_order_idx ON audit_log(order_id)'
 ];
 
+const TABLES = ['orders', 'order_items', 'payment_attempts', 'payment_events', 'audit_log', 'rate_limits'];
+
+// Supabase publica el esquema public por su API (roles anon/authenticated).
+// RLS sin políticas y sin permisos deja las tablas solo para el servidor,
+// que se conecta con el usuario dueño de la base.
+export const POSTGRES_HARDENING = [
+  ...TABLES.map(t => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
+  `DO $$ DECLARE r text; BEGIN
+     FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+         EXECUTE format('REVOKE ALL ON ${TABLES.join(', ')} FROM %I', r);
+       END IF;
+     END LOOP;
+   END $$`
+];
+
 export async function initialize(db) {
   for (const sql of SCHEMA) await db.query(sql);
+  if (db.dialect === 'postgres') for (const sql of POSTGRES_HARDENING) await db.query(sql);
+}
+
+// Con DATABASE_CA_CERT (certificado de Supabase en PEM) la conexión usa TLS
+// verificando el servidor. Se quitan los parámetros ssl* de la URL porque pg
+// les da prioridad sobre la opción ssl.
+export function postgresOptions(url, ca = '') {
+  if (!ca) return { connectionString: url };
+  const u = new URL(url);
+  for (const key of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) u.searchParams.delete(key);
+  return { connectionString: u.toString(), ssl: { ca: ca.replace(/\\n/g, '\n'), rejectUnauthorized: true } };
 }
 
 export function isUniqueViolation(error) {
@@ -154,12 +181,12 @@ export async function sqliteDatabase(filename = ':memory:') {
   return adapter;
 }
 
-export async function postgresDatabase(url) {
+export async function postgresDatabase(url, ca = '') {
   const pg = await import('pg');
   const { Pool, types } = pg.default || pg;
   // BIGINT (fechas en milisegundos) como número, no como texto.
   types.setTypeParser(20, value => Number(value));
-  const pool = new Pool({ connectionString: url, max: 3, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000 });
+  const pool = new Pool({ ...postgresOptions(url, ca), max: 3, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000 });
   return {
     dialect: 'postgres',
     query: (sql, values) => pool.query(sql, values),
@@ -183,7 +210,7 @@ let connection;
 export function database(env = process.env) {
   if (!connection) {
     connection = (async () => {
-      if (env.DATABASE_URL) return postgresDatabase(env.DATABASE_URL);
+      if (env.DATABASE_URL) return postgresDatabase(env.DATABASE_URL, env.DATABASE_CA_CERT || '');
       if (env.VERCEL || env.NODE_ENV === 'production') throw new Error('DATABASE_NOT_CONFIGURED');
       return sqliteDatabase(env.DEV_DB_PATH || '.data/medallo.sqlite');
     })().catch(error => { connection = null; throw error; });

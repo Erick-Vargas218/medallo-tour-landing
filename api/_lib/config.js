@@ -42,6 +42,8 @@ export function configuration(env = process.env) {
   const missing = [];
   if (allowedOrigins.length === 0) missing.push('APP_ORIGIN');
   if (deployed && !env.DATABASE_URL) missing.push('DATABASE_URL');
+  // En Vercel la conexión a la base debe ir cifrada: certificado o sslmode en la URL.
+  if (deployed && env.DATABASE_URL && !env.DATABASE_CA_CERT && !/[?&]sslmode=(require|verify-ca|verify-full)\b/.test(env.DATABASE_URL)) missing.push('DATABASE_CA_CERT');
   if (!['test', 'production'].includes(boldEnv)) missing.push('BOLD_ENV');
   if (boldMock && (deployed || boldEnv !== 'test')) missing.push('BOLD_MOCK(solo-local)');
   if (!boldMock && !env.BOLD_IDENTITY_KEY) missing.push('BOLD_IDENTITY_KEY');
