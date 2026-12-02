@@ -21,6 +21,29 @@ saldo se cobra en persona (efectivo o datáfono).
 | Base de datos de Vercel | **Pendiente**: no hay `DATABASE_URL` configurada. |
 | Producción | **Bloqueada** hasta completar la lista de la sección 6. |
 
+## Cambios del 1 de diciembre de 2026
+
+- **Tasa de servicio del 7% sobre el anticipo** (`SERVICE_FEE_PERCENT` en `js/catalog.js`).
+  Se calcula por servicio y se redondea al peso. Bold cobra anticipo + tasa; el saldo no
+  cambia. Ejemplo obligatorio: anticipo 140.000 + tasa 9.800 = **149.800** cobrado en
+  línea, saldo 480.000. Operación puede devolver hasta anticipo + tasa por servicio.
+- **Datos de los viajeros después del pago** (`pedido.html`): nombre, nacionalidad
+  (ISO, `js/countries.js`), fecha de nacimiento y foto del pasaporte (JPG/PNG, máx.
+  2,5 MB; el navegador la reduce antes de subirla). Se necesitan tantos viajeros como
+  personas tenga el servicio más grande de la orden. Exige autorización expresa (dato
+  sensible). Las fotos se guardan en la tabla `travelers` (RLS, sin acceso por la API
+  de Supabase). Solo los operadores las ven (`/api/admin/passport`), y cada consulta queda
+  en el historial. Operación puede borrar las fotos de una orden.
+- **PDF de la reserva** (`/api/order-pdf`, `api/_lib/pdf.js`): disponible con el
+  anticipo pagado, en ES/EN. No incluye fotos ni fechas de nacimiento. Nunca dice
+  “confirmada” si operación no confirmó.
+- **Términos y condiciones** (`terminos.html`): borrador ES/EN con la política de
+  tratamiento de datos. Los puntos `POR DEFINIR` deben decidirse y un abogado debe
+  revisar el texto antes de producción. Versión del borrador: `borrador-2026-12-01`
+  (`BOOKING_POLICY_VERSION`).
+- Pendiente con Bold: confirmar si su comisión se reintegra en anulaciones y
+  devoluciones (define si la tasa de servicio se devuelve).
+
 ## 1. Cómo funciona
 
 1. `POST /api/checkout`: el servidor recalcula cada servicio con el catálogo (ignora

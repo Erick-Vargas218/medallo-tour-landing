@@ -236,6 +236,7 @@
       'Tour and travel package agency in Medellín, Colombia. Experience the city like a true paisa.'
     ],
     'foot.links':   ['Enlaces', 'Links'],
+    'foot.terms':   ['Términos y condiciones', 'Terms and conditions'],
     'foot.contact': ['Contacto', 'Contact'],
     'foot.wa':      ['WhatsApp:', 'WhatsApp:'],
     'foot.city':    ['Medellín, Antioquia — Colombia', 'Medellín, Antioquia — Colombia'],

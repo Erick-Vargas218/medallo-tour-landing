@@ -16,8 +16,8 @@ test('Supabase: los roles públicos no pueden leer ni escribir las tablas', asyn
   await initialize(adapter); // idempotente
 
   const { rows } = await pg.query(`SELECT relname, relrowsecurity FROM pg_class
-    WHERE relname IN ('orders','order_items','payment_attempts','payment_events','audit_log','rate_limits')`);
-  assert.equal(rows.length, 6);
+    WHERE relname IN ('orders','order_items','payment_attempts','payment_events','audit_log','rate_limits','travelers')`);
+  assert.equal(rows.length, 7);
   assert.ok(rows.every(r => r.relrowsecurity), 'RLS activo en todas las tablas');
 
   for (const role of ['anon', 'authenticated']) {

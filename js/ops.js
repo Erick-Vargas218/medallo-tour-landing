@@ -1,6 +1,7 @@
 // Panel privado de operación. Todas las acciones se validan en el servidor
 // (sesión, rol, versión de la orden) y quedan en el historial con su responsable.
-import { money, formatDate } from './catalog.js';
+import { money, formatDate, SERVICE_FEE_PERCENT } from './catalog.js';
+import { countryName } from './countries.js';
 import { setupPage } from './page.js';
 
 const root = document.getElementById('opsRoot');
@@ -22,8 +23,11 @@ const LABEL = {
 };
 const ACTIONS = {
   confirm_item: 'Confirmar servicio', adjust_item: 'Requiere ajuste', cancel_item: 'Cancelar servicio',
-  record_balance: 'Registrar saldo cobrado', record_refund: 'Registrar devolución realizada', decline_refund: 'Decidir no devolver'
+  record_balance: 'Registrar saldo cobrado', record_refund: 'Registrar devolución realizada', decline_refund: 'Decidir no devolver',
+  traveler_saved: 'Cliente guardó datos de viajero', passport_viewed: 'Vio foto de pasaporte', passports_purged: 'Borró fotos de pasaportes',
+  order_created: 'Orden creada', deposit_paid: 'Anticipo pagado', note: 'Nota'
 };
+const age = born => { const b = new Date(born + 'T12:00:00Z'), n = new Date(); let a = n.getUTCFullYear() - b.getUTCFullYear(); if (n < new Date(Date.UTC(n.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()))) a--; return a; };
 const lab = k => LABEL[k] || k;
 
 let session = null, filter = 'review', list = [], detail = null, message = '';
@@ -69,6 +73,7 @@ function renderShell() {
         <ul>${list.length ? list.map(o => `<li><button type="button" class="ops-row ${detail && detail.id === o.id ? 'is-active' : ''}" data-open="${o.id}">
           <strong>${esc(o.reference)}</strong><span>${esc(o.customerName)}</span>
           <span class="mt-chip is-${o.status}">${esc(lab(o.status))}</span>${o.flags.length ? '<span class="mt-chip is-bad">Alerta</span>' : ''}
+          ${o.depositStatus === 'paid' && o.travelers.required ? `<span class="mt-chip ${o.travelers.complete < o.travelers.required ? 'is-pending_review' : 'is-confirmed'}">Viajeros ${o.travelers.complete}/${o.travelers.required}</span>` : ''}
           <small>${esc(formatDate(o.firstDate))} · ${o.items.length} servicio(s) · anticipo ${fmt(o.deposit)}</small></button></li>`).join('') : '<li class="mt-empty">Sin órdenes en este filtro.</li>'}</ul>
       </section>
       <section class="ops-detail" aria-label="Detalle">${detail ? detailHtml() : '<p class="mt-empty">Selecciona una orden.</p>'}</section>
@@ -82,7 +87,7 @@ function itemForm(item) {
   if (paid && ['pending_review', 'adjustment'].includes(item.bookingStatus)) options.push('confirm_item');
   if (item.bookingStatus !== 'cancelled') options.push('adjust_item', 'cancel_item');
   if (paid && item.bookingStatus !== 'cancelled' && item.balanceCollected < item.balance) options.push('record_balance');
-  if ((paid || detail.depositStatus === 'voided') && item.refundAmount < item.deposit) options.push('record_refund');
+  if ((paid || detail.depositStatus === 'voided') && item.refundAmount < item.deposit + item.serviceFee) options.push('record_refund');
   if (item.refundStatus === 'review') options.push('decline_refund');
   if (!options.length) return '';
   return `<form class="ops-action" data-item="${item.id}">
@@ -91,6 +96,20 @@ function itemForm(item) {
     <label class="ops-method">Medio <select name="method"></select></label>
     <label class="ops-note">Nota <input name="note" maxlength="500" placeholder="Obligatoria para ajustes, cancelaciones y devoluciones"></label>
     <button class="btn btn-red btn-sm" type="submit">Guardar</button></form>`;
+}
+
+function travelersHtml(d) {
+  const t = d.travelers;
+  if (!t || (!t.required && !t.list.length)) return '';
+  const missing = t.required - t.complete;
+  const rows = t.list.map(x => `<tr><td>${x.position + 1}</td><td>${esc(x.name)}</td><td>${esc(countryName(x.nationality, 'es'))} (${esc(x.nationality)})</td>
+    <td>${esc(formatDate(x.birthDate))} · ${age(x.birthDate)} años</td>
+    <td>${x.hasPhoto ? (session.role === 'operator' ? `<a class="mt-link" target="_blank" rel="noopener" href="/api/admin/passport?order=${encodeURIComponent(d.id)}&n=${x.position}">Ver pasaporte</a>` : 'Recibida') : 'Sin foto'}</td></tr>`).join('');
+  return `<h3 class="ops-h">Viajeros <span class="mt-chip ${missing > 0 ? 'is-pending_review' : 'is-confirmed'}">${t.complete} de ${t.required} completos</span></h3>
+    ${missing > 0 && d.depositStatus === 'paid' ? `<p class="mt-alert">Faltan los datos de ${missing} viajero(s). El cliente los completa desde su enlace privado.</p>` : ''}
+    ${rows ? `<div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>#</th><th>Nombre</th><th>Nacionalidad</th><th>Nacimiento</th><th>Pasaporte</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="mt-hint">Cada vez que alguien abre un pasaporte queda registrado en el historial.</p>
+    ${session.role === 'operator' && t.list.some(x => x.hasPhoto) ? `<form class="ops-action" data-purge><label class="ops-note">Motivo <input name="note" maxlength="500" placeholder="Ej.: servicio prestado"></label><button class="btn btn-ghost btn-sm" type="submit">Borrar fotos de pasaportes</button></form>` : ''}` : ''}`;
 }
 
 function detailHtml() {
@@ -102,9 +121,12 @@ function detailHtml() {
       <span class="mt-chip is-${d.status}">${esc(lab(d.status))}</span></header>
     ${message ? `<p class="mt-alert" role="alert">${esc(message)}</p>` : ''}
     ${d.flags.map(f => `<p class="mt-alert">⚠ ${esc(lab(f))}</p>`).join('')}
-    <dl class="mt-sum mt-total"><div><dt>Total</dt><dd>${fmt(d.total)}</dd></div>
-      <div class="is-deposit"><dt>Anticipo · ${esc(lab(d.depositStatus))}${d.paidAt ? ' ' + when(d.paidAt) : ''}</dt><dd>${fmt(d.deposit)}</dd></div>
+    <dl class="mt-sum mt-total"><div><dt>Total servicios</dt><dd>${fmt(d.total)}</dd></div>
+      <div><dt>Anticipo</dt><dd>${fmt(d.deposit)}</dd></div>
+      <div><dt>Tasa de servicio (${SERVICE_FEE_PERCENT}%)</dt><dd>${fmt(d.serviceFee)}</dd></div>
+      <div class="is-deposit is-charge"><dt>Cobrado en Bold · ${esc(lab(d.depositStatus))}${d.paidAt ? ' ' + when(d.paidAt) : ''}</dt><dd>${fmt(d.charge)}</dd></div>
       <div><dt>Saldo presencial</dt><dd>${fmt(d.balance)}</dd></div></dl>
+    ${travelersHtml(d)}
     ${session.role === 'operator' ? '<button type="button" class="btn btn-ghost btn-sm" data-sync>Consultar pago en Bold</button>' : ''}
     <h3 class="ops-h">Servicios</h3>
     <ul class="mt-lines">${d.items.map(i => `<li class="mt-line">
@@ -137,7 +159,9 @@ function wireForms() {
       method.innerHTML = a === 'record_balance' ? '<option value="cash">Efectivo</option><option value="card_terminal">Datáfono</option>'
         : '<option value="bold">Bold</option><option value="transfer">Transferencia</option><option value="cash">Efectivo</option><option value="other">Otro</option>';
       const item = detail.items.find(i => i.id === form.dataset.item);
-      form.elements.amount.value = a === 'record_balance' ? item.balance - item.balanceCollected : a === 'record_refund' ? item.deposit - item.refundAmount : '';
+      // Devolución sugerida: el anticipo. La tasa de servicio se agrega a mano si corresponde.
+      form.elements.amount.value = a === 'record_balance' ? item.balance - item.balanceCollected : a === 'record_refund' ? Math.max(0, item.deposit - item.refundAmount) || (item.deposit + item.serviceFee - item.refundAmount) : '';
+      form.elements.amount.max = a === 'record_refund' ? item.deposit + item.serviceFee - item.refundAmount : '';
     };
     action.addEventListener('change', sync); sync();
     form.addEventListener('submit', e => {
@@ -148,6 +172,8 @@ function wireForms() {
       act(body);
     });
   });
+  const purge = root.querySelector('.ops-action[data-purge]');
+  if (purge) purge.addEventListener('submit', e => { e.preventDefault(); act({ orderId: detail.id, action: 'purge_passports', expectedVersion: detail.version, note: purge.elements.note.value }); });
   const note = root.querySelector('.ops-action[data-note]');
   if (note) note.addEventListener('submit', e => { e.preventDefault(); act({ orderId: detail.id, action: 'add_note', expectedVersion: detail.version, note: note.elements.note.value }); });
 }

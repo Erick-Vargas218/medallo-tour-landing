@@ -4,7 +4,7 @@
 // Direcciones, vuelos y notas viven en sessionStorage; nombre y teléfono no se guardan.
 import {
   TOURS, tourById, quoteItem, validateItem, CatalogError, ERRORS, PENDING_REASONS, LIMITS,
-  money, dateBounds, depositLabel, formatDate, CATALOG_VERSION
+  money, dateBounds, depositLabel, formatDate, CATALOG_VERSION, SERVICE_FEE_PERCENT
 } from './catalog.js';
 
 const WA_PHONE = '573246478239';
@@ -61,10 +61,11 @@ function lineQuote(item) {
 function totals() {
   return items.reduce((acc, item) => {
     const { q } = lineQuote(item);
-    if (q) { acc.total += q.total; acc.deposit += q.deposit; acc.balance += q.balance; }
+    if (q) { acc.total += q.total; acc.deposit += q.deposit; acc.balance += q.balance; acc.serviceFee += q.serviceFee; acc.charge += q.charge; }
     return acc;
-  }, { total: 0, deposit: 0, balance: 0 });
+  }, { total: 0, deposit: 0, balance: 0, serviceFee: 0, charge: 0 });
 }
+const feeLabel = () => L(`Tasa de servicio (${SERVICE_FEE_PERCENT}% del anticipo)`, `Service fee (${SERVICE_FEE_PERCENT}% of the deposit)`);
 
 /* ---------------- UI base ---------------- */
 
@@ -201,6 +202,7 @@ function updateEditorQuote(form, showErrors) {
   if (q) {
     box.innerHTML = `<dl class="mt-sum"><div><dt>${L('Precio total', 'Total price')}</dt><dd>${fmt(q.total)}</dd></div>
       <div class="is-deposit"><dt>${L('Anticipo en línea', 'Online deposit')}</dt><dd>${fmt(q.deposit)}</dd></div>
+      <div><dt>${feeLabel()}</dt><dd>${fmt(q.serviceFee)}</dd></div>
       <div><dt>${L('Saldo el día del servicio', 'Balance on the day')}</dt><dd>${fmt(q.balance)}</dd></div></dl>
       ${q.rate.tier ? `<p class="mt-hint">${esc(L(`Tarifa para ${q.rate.tier.min}–${q.rate.tier.max} personas, por grupo.`, `Rate for ${q.rate.tier.min}–${q.rate.tier.max} people, per group.`))}</p>` : ''}`;
   } else if (error && error.code === 'GROUP_TOO_LARGE') {
@@ -251,7 +253,8 @@ function summaryText() {
 
 function policyList() {
   return [
-    L('Ahora pagas solo el anticipo. El saldo se paga el día del servicio, en efectivo o con datáfono.', 'You pay only the deposit now. The balance is paid on the day of the service, in cash or by card terminal.'),
+    L(`Ahora pagas el anticipo más una tasa de servicio del ${SERVICE_FEE_PERCENT}% sobre el anticipo. El saldo se paga el día del servicio, en efectivo o con datáfono.`, `You now pay the deposit plus a ${SERVICE_FEE_PERCENT}% service fee on the deposit. The balance is paid on the day of the service, in cash or by card terminal.`),
+    L('Después del pago te pediremos los datos de cada viajero (nombre, nacionalidad, fecha de nacimiento y foto del pasaporte), que exigen las autoridades para operar los tours.', 'After payment we will ask for each traveler’s details (name, nationality, date of birth and passport photo), which the authorities require to run the tours.'),
     L('Tu reserva queda pendiente de confirmación: nuestro equipo revisa cada servicio y te escribe por WhatsApp para confirmarlo o coordinar ajustes.', 'Your booking stays pending until our team reviews each service and contacts you on WhatsApp to confirm it or arrange changes.'),
     L('Si no podemos confirmar un servicio, te ofrecemos otra fecha o la devolución de su anticipo.', 'If we cannot confirm a service, we will offer another date or a refund of its deposit.'),
     L('Los cambios y cancelaciones se rigen por las condiciones de cada servicio; consúltalas por WhatsApp.', 'Changes and cancellations follow each service’s conditions; ask us on WhatsApp.')
@@ -288,9 +291,11 @@ function renderPanel() {
           </li>`;
         }).join('')}</ul>
         <dl class="mt-sum mt-total">
-          <div><dt>${L('Precio total', 'Total price')}</dt><dd>${fmt(t.total)}</dd></div>
-          <div class="is-deposit"><dt>${L('Anticipo a pagar ahora', 'Deposit to pay now')}</dt><dd>${fmt(t.deposit)}</dd></div>
-          <div><dt>${L('Saldo presencial', 'Balance paid in person')}</dt><dd>${fmt(t.balance)}</dd></div>
+          <div><dt>${L('Precio total de los servicios', 'Total price of services')}</dt><dd>${fmt(t.total)}</dd></div>
+          <div><dt>${L('Anticipo', 'Deposit')}</dt><dd>${fmt(t.deposit)}</dd></div>
+          <div><dt>${feeLabel()}</dt><dd>${fmt(t.serviceFee)}</dd></div>
+          <div class="is-deposit is-charge"><dt>${L('Total a pagar hoy', 'Total to pay today')}</dt><dd>${fmt(t.charge)}</dd></div>
+          <div><dt>${L('Saldo presencial (el día del servicio)', 'Balance paid in person (on the day)')}</dt><dd>${fmt(t.balance)}</dd></div>
         </dl>
         ${config.paymentsEnabled ? `
         <form class="mt-form mt-checkout" novalidate>
@@ -300,9 +305,9 @@ function renderPanel() {
           <div class="mt-field" data-field="phone"><label for="co-phone">${L('WhatsApp (con indicativo)', 'WhatsApp (with country code)')}<span class="mt-req" aria-hidden="true">*</span></label>
             <input id="co-phone" name="phone" type="tel" autocomplete="tel" required value="+57 " aria-describedby="co-phone-hint co-phone-err"><p class="mt-hint" id="co-phone-hint">${L('Te escribiremos aquí para confirmar tu reserva.', 'We will message you here to confirm your booking.')}</p><p class="mt-error" id="co-phone-err" aria-live="polite"></p></div>
           <div class="mt-policy"><p class="mt-h">${L('Condiciones de la reserva', 'Booking conditions')}</p><ul>${policyList().map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>
-          <div class="mt-field mt-check" data-field="policy"><label><input type="checkbox" name="policy" required> ${L('Acepto las condiciones de la reserva.', 'I accept the booking conditions.')}</label><p class="mt-error" aria-live="polite"></p></div>
+          <div class="mt-field mt-check" data-field="policy"><label><input type="checkbox" name="policy" required> <span>${L('Acepto los <a href="/terminos.html" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/terminos.html#datos" target="_blank" rel="noopener">Política de tratamiento de datos</a>.', 'I accept the <a href="/terminos.html?lang=en" target="_blank" rel="noopener">Terms and conditions</a> and the <a href="/terminos.html?lang=en#datos" target="_blank" rel="noopener">Data protection policy</a>.')}</span></label><p class="mt-error" aria-live="polite"></p></div>
           <p class="mt-alert mt-checkout-error" role="alert">${esc(checkoutError)}</p>
-          <button type="submit" class="btn btn-red btn-block" ${invalid || busy ? 'disabled' : ''}>${busy ? L('Preparando el pago…', 'Preparing payment…') : L('Pagar anticipo de ', 'Pay deposit of ') + fmt(t.deposit)}</button>
+          <button type="submit" class="btn btn-red btn-block" ${invalid || busy ? 'disabled' : ''}>${busy ? L('Preparando el pago…', 'Preparing payment…') : L('Pagar ', 'Pay ') + fmt(t.charge)}</button>
           <p class="mt-hint mt-center">${L('Serás redirigido al pago seguro de Bold.', 'You will be redirected to Bold’s secure checkout.')}</p>
         </form>` : `
         <p class="mt-note">${L('El pago en línea aún no está disponible. Envíanos tu selección por WhatsApp y te ayudamos a reservar.', 'Online payment is not available yet. Send us your selection on WhatsApp and we will help you book.')}</p>`}
@@ -369,7 +374,7 @@ async function checkout(form) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idempotencyKey: pending.idempotencyKey, accessToken: pending.accessToken, lang: lang(),
           customer: { name, phone }, acceptPolicy: true, policyVersion: config.policyVersion,
-          expected: { total: t.total, deposit: t.deposit }, items: payloadItems })
+          expected: { total: t.total, deposit: t.deposit, charge: t.charge }, items: payloadItems })
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.orderId) {

@@ -4,7 +4,7 @@
 // importes fijos (no porcentajes). Una opción sin reglas completas no se puede
 // cobrar en línea: se mantiene la consulta por WhatsApp.
 
-export const CATALOG_VERSION = '2026-11-28.1';
+export const CATALOG_VERSION = '2026-12-01.1';
 export const CURRENCY = 'COP';
 export const LIMITS = Object.freeze({
   maxItems: 10,          // servicios por orden
@@ -13,6 +13,11 @@ export const LIMITS = Object.freeze({
   maxDaysAhead: 365,
   maxText: 300
 });
+
+// Tasa de servicio sobre el anticipo que se paga en línea. Se calcula por
+// servicio (redondeada al peso) para poder devolverla servicio por servicio.
+export const SERVICE_FEE_PERCENT = 7;
+export const serviceFee = deposit => Math.round(deposit * SERVICE_FEE_PERCENT / 100);
 
 const t = (es, en) => ({ es, en });
 
@@ -218,14 +223,15 @@ export function quoteItem(input) {
   const total = rate.total * factor;
   const deposit = rate.deposit * factor;
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(deposit) || deposit <= 0 || total < deposit) fail('INVALID_RATE');
+  const fee = serviceFee(deposit);
   return {
     tourId: tour.id, variantId: variant.id, people, mode: tour.mode,
-    total, deposit, balance: total - deposit, currency: CURRENCY,
+    total, deposit, balance: total - deposit, serviceFee: fee, charge: deposit + fee, currency: CURRENCY,
     // Copia de la tarifa aplicada que se guarda con la orden.
     rate: {
       catalogVersion: CATALOG_VERSION, provider: tour.provider, mode: tour.mode,
       tourName: tour.name, variantName: variant.name,
-      unitTotal: rate.total, unitDeposit: rate.deposit,
+      unitTotal: rate.total, unitDeposit: rate.deposit, serviceFeePercent: SERVICE_FEE_PERCENT,
       tier: tier ? { min: tier.min, max: tier.max } : null
     }
   };
@@ -255,8 +261,10 @@ export function quoteCart(items, now = new Date()) {
   if (items.length > LIMITS.maxItems) fail('CART_TOO_LARGE');
   const lines = items.map(item => validateItem(item, now));
   const sum = key => lines.reduce((acc, line) => acc + line[key], 0);
-  const totals = { total: sum('total'), deposit: sum('deposit'), balance: sum('balance'), currency: CURRENCY };
-  if (totals.deposit < LIMITS.minDeposit || totals.deposit > LIMITS.maxDeposit) fail('DEPOSIT_OUT_OF_RANGE');
+  const totals = { total: sum('total'), deposit: sum('deposit'), balance: sum('balance'),
+    serviceFee: sum('serviceFee'), charge: sum('charge'), currency: CURRENCY };
+  // Lo que se cobra en Bold es el anticipo más la tasa de servicio.
+  if (totals.charge < LIMITS.minDeposit || totals.charge > LIMITS.maxDeposit) fail('DEPOSIT_OUT_OF_RANGE');
   return { items: lines, ...totals, catalogVersion: CATALOG_VERSION };
 }
 

@@ -63,7 +63,7 @@ function checkoutBody(items, extra = {}) {
   return {
     idempotencyKey: randomBytes(16).toString('base64url'), accessToken: token(), lang: 'es',
     customer: { name: 'Ana Pérez', phone: '+57 300 123 4567' }, acceptPolicy: true, policyVersion: 'borrador-pruebas',
-    expected: { total: 620000, deposit: 140000 }, items, ...extra
+    expected: { total: 620000, deposit: 140000, charge: 149800 }, items, ...extra
   };
 }
 const orderGet = (s, id, tk) => s.call('GET', '/api/order?id=' + id, undefined, { authorization: 'Bearer ' + tk });
@@ -111,20 +111,24 @@ test('Configuración: producción exige llaves de producción y base de datos', 
   assert.equal(full.webhookSecret, 's');
 });
 
-test('Checkout: Shopping 2 + Noche 4 cobra 140.000 de anticipo', async () => {
+test('Checkout: Shopping 2 + Noche 4 cobra 140.000 de anticipo + 9.800 de tasa de servicio (7%)', async () => {
   const s = await setup();
   const body = checkoutBody([SHOP2, NOCHE4]);
   const res = await s.call('POST', '/api/checkout', body);
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.payment.state, 'redirect');
   const link = s.bold.links.get(linkOf(res.body.payment.url));
-  assert.equal(link.total, 140000);
+  assert.equal(link.total, 149800, 'Bold cobra anticipo + tasa');
   assert.match(link.reference, /^MT\d{6}-[A-Z2-9]{6}-1$/);
   const order = await orderGet(s, res.body.orderId, body.accessToken);
   assert.equal(order.status, 200);
   assert.equal(order.body.total, 620000);
   assert.equal(order.body.deposit, 140000);
+  assert.equal(order.body.serviceFee, 9800);
+  assert.equal(order.body.charge, 149800);
   assert.equal(order.body.balance, 480000);
+  assert.deepEqual(order.body.items.map(i => i.serviceFee), [7000, 2800]);
+  assert.equal(order.body.travelers, null, 'los viajeros se piden después de pagar');
   assert.equal(order.body.status, 'awaiting_payment');
   assert.equal(order.body.items.length, 2);
   assert.equal(order.body.items[0].bookingStatus, 'pending_review');
@@ -132,16 +136,16 @@ test('Checkout: Shopping 2 + Noche 4 cobra 140.000 de anticipo', async () => {
 
 test('Checkout: importes manipulados desde el navegador no se cobran', async () => {
   const s = await setup();
-  const tampered = checkoutBody([{ ...SHOP2, total: 1000, deposit: 1000 }, NOCHE4], { expected: { total: 1000, deposit: 1000 } });
+  const tampered = checkoutBody([{ ...SHOP2, total: 1000, deposit: 1000 }, NOCHE4], { expected: { total: 1000, deposit: 1000, charge: 1000 } });
   const res = await s.call('POST', '/api/checkout', tampered);
   assert.equal(res.status, 409);
   assert.equal(res.body.error, 'PRICE_CHANGED');
-  assert.deepEqual(res.body.quote, { total: 620000, deposit: 140000, balance: 480000 });
+  assert.deepEqual(res.body.quote, { total: 620000, deposit: 140000, serviceFee: 9800, charge: 149800, balance: 480000 });
   assert.equal(s.bold.calls.create, 0);
   // Los importes por línea enviados por el cliente se ignoran siempre.
   const ok = await s.call('POST', '/api/checkout', checkoutBody([{ ...SHOP2, deposit: 1 }, { ...NOCHE4, total: 1 }]));
   assert.equal(ok.status, 200);
-  assert.equal(s.bold.links.get(linkOf(ok.body.payment.url)).total, 140000);
+  assert.equal(s.bold.links.get(linkOf(ok.body.payment.url)).total, 149800);
 });
 
 test('Checkout: opciones pendientes, fechas inválidas y datos faltantes', async () => {
@@ -421,13 +425,117 @@ test('Operación: confirmar, ajustar, cancelar, saldo presencial y devoluciones 
   detail = r.body;
   assert.equal(detail.items.find(i => i.id === shop.id).balanceStatus, 'collected');
 
-  assert.equal((await act('record_refund', { itemId: noche.id, amount: 50000, method: 'transfer', note: 'x123' })).body.error, 'AMOUNT_EXCEEDS_PENDING');
+  // Máximo devolvible: anticipo 40.000 + tasa 2.800.
+  assert.equal((await act('record_refund', { itemId: noche.id, amount: 42801, method: 'transfer', note: 'x123' })).body.error, 'AMOUNT_EXCEEDS_PENDING');
   r = await act('record_refund', { itemId: noche.id, amount: 40000, method: 'transfer', note: 'Transferencia 123' });
   detail = r.body;
   assert.equal(detail.items.find(i => i.id === noche.id).refundStatus, 'refunded');
+  r = await act('record_refund', { itemId: noche.id, amount: 2800, method: 'transfer', note: 'Tasa de servicio' });
+  detail = r.body;
+  assert.equal(detail.items.find(i => i.id === noche.id).refundAmount, 42800);
 
   const actions = detail.log.filter(l => l.actor === 'ops').map(l => l.action);
-  assert.deepEqual(actions, ['confirm_item', 'adjust_item', 'cancel_item', 'record_balance', 'record_balance', 'record_refund']);
+  assert.deepEqual(actions, ['confirm_item', 'adjust_item', 'cancel_item', 'record_balance', 'record_balance', 'record_refund', 'record_refund']);
   assert.ok(detail.log.some(l => l.actor === 'bold:poll' || l.actor === 'bold:webhook'));
   assert.ok(detail.items[0].rate.catalogVersion, 'copia de la tarifa aplicada');
+});
+
+// Imagen mínima con cabecera JPEG (el servidor valida el contenido, no el nombre).
+const JPEG = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(600)]).toString('base64');
+const traveler = (s, id, tk, extra) => s.call('POST', '/api/traveler', { id, position: 0, name: 'Ana María Pérez', nationality: 'CO',
+  birthDate: '1990-05-12', consent: true, photo: JPEG, ...extra }, { authorization: 'Bearer ' + tk });
+const raw = (s, path, headers = {}) => s.app(new Request(ORIGIN + path, { headers }));
+
+test('Viajeros: se piden después de pagar, con autorización y foto válida', async () => {
+  const s = await setup();
+  const body = checkoutBody([SHOP2, NOCHE4]);
+  const res = await s.call('POST', '/api/checkout', body);
+  const id = res.body.orderId, tk = body.accessToken;
+  assert.equal((await traveler(s, id, tk)).body.error, 'DEPOSIT_NOT_PAID', 'antes de pagar no se reciben datos');
+  await webhook(s, s.bold.webhookFor(linkOf(res.body.payment.url), 'SALE_APPROVED'));
+
+  let order = (await orderGet(s, id, tk)).body;
+  assert.equal(order.travelers.required, 4, 'el servicio con más personas (Noche, 4)');
+  assert.equal(order.travelers.complete, 0);
+
+  assert.equal((await traveler(s, id, token())).status, 404, 'token de otra persona');
+  assert.equal((await traveler(s, id, tk, { consent: false })).body.error, 'CONSENT_REQUIRED');
+  assert.equal((await traveler(s, id, tk, { nationality: 'XX' })).body.field, 'nationality');
+  assert.equal((await traveler(s, id, tk, { birthDate: '2030-01-01' })).body.field, 'birthDate');
+  assert.equal((await traveler(s, id, tk, { position: 4 })).body.field, 'position');
+  assert.equal((await traveler(s, id, tk, { photo: undefined })).body.error, 'PHOTO_REQUIRED');
+  const fake = 'data:image/jpeg;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+  assert.equal((await traveler(s, id, tk, { photo: fake })).body.error, 'INVALID_PHOTO', 'el contenido debe ser una imagen');
+  const big = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(2.6 * 1024 * 1024)]).toString('base64');
+  assert.equal((await traveler(s, id, tk, { photo: big })).status, 413);
+
+  const ok = await traveler(s, id, tk);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.complete, 1);
+  // Actualizar sin volver a subir la foto conserva la anterior.
+  const upd = await traveler(s, id, tk, { name: 'Ana María Pérez Gómez', photo: undefined });
+  assert.equal(upd.body.list[0].name, 'Ana María Pérez Gómez');
+  assert.equal(upd.body.list[0].hasPhoto, true);
+  order = (await orderGet(s, id, tk)).body;
+  assert.equal(order.travelers.complete, 1);
+  assert.ok(!JSON.stringify(order).includes('base64'), 'la vista del cliente no devuelve fotos');
+});
+
+test('Operación: ve viajeros, abre pasaportes con registro y puede borrar las fotos', async () => {
+  const s = await setup();
+  const body = checkoutBody([SHOP2, NOCHE4]);
+  const res = await s.call('POST', '/api/checkout', body);
+  const id = res.body.orderId;
+  await webhook(s, s.bold.webhookFor(linkOf(res.body.payment.url), 'SALE_APPROVED'));
+  await traveler(s, id, body.accessToken);
+
+  const ops = await login(s, 'ops');
+  const list = (await ops('GET', '/api/admin/orders?filter=all')).body.orders;
+  assert.deepEqual(list[0].travelers, { required: 4, complete: 1 });
+  let detail = (await ops('GET', '/api/admin/order?id=' + id)).body;
+  assert.equal(detail.travelers.list[0].nationality, 'CO');
+  assert.equal(detail.serviceFee, 9800);
+
+  const opsCookie = (await s.call('POST', '/api/admin/login', { user: 'ops', password: PASSWORD })).headers.get('set-cookie').split(';')[0];
+  const verCookie = (await s.call('POST', '/api/admin/login', { user: 'ver', password: PASSWORD })).headers.get('set-cookie').split(';')[0];
+  assert.equal((await raw(s, `/api/admin/passport?order=${id}&n=0`)).status, 401, 'sin sesión');
+  assert.equal((await raw(s, `/api/admin/passport?order=${id}&n=0`, { cookie: verCookie })).status, 403, 'solo lectura no ve pasaportes');
+  const photo = await raw(s, `/api/admin/passport?order=${id}&n=0`, { cookie: opsCookie });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.equal(photo.headers.get('cache-control'), 'no-store');
+  const bytes = Buffer.from(await photo.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.equal((await raw(s, `/api/admin/passport?order=${id}&n=1`, { cookie: opsCookie })).status, 404);
+
+  detail = (await ops('GET', '/api/admin/order?id=' + id)).body;
+  const viewed = detail.log.filter(l => l.action === 'passport_viewed');
+  assert.equal(viewed.length, 1);
+  assert.equal(viewed[0].actor, 'ops');
+  assert.ok(!JSON.stringify(detail.log).includes('Ana'), 'el historial no guarda datos personales del viajero');
+
+  const purged = (await ops('POST', '/api/admin/action', { orderId: id, action: 'purge_passports', expectedVersion: detail.version, note: 'Servicio prestado' })).body;
+  assert.equal(purged.travelers.list[0].hasPhoto, false);
+  assert.equal(purged.travelers.list[0].name, 'Ana María Pérez');
+  assert.equal((await raw(s, `/api/admin/passport?order=${id}&n=0`, { cookie: opsCookie })).status, 404);
+});
+
+test('PDF de la reserva: solo con el token y con el anticipo pagado', async () => {
+  const s = await setup();
+  const body = checkoutBody([SHOP2, NOCHE4]);
+  const res = await s.call('POST', '/api/checkout', body);
+  const id = res.body.orderId, auth = { authorization: 'Bearer ' + body.accessToken };
+  assert.equal((await raw(s, '/api/order-pdf?id=' + id, auth)).status, 409, 'sin pago no hay comprobante');
+  await webhook(s, s.bold.webhookFor(linkOf(res.body.payment.url), 'SALE_APPROVED'));
+  assert.equal((await raw(s, '/api/order-pdf?id=' + id, { authorization: 'Bearer ' + token() })).status, 404);
+  await traveler(s, id, body.accessToken, { name: 'Zoë Ñúñez 李' });
+  for (const lang of ['es', 'en']) {
+    const pdf = await raw(s, `/api/order-pdf?id=${id}&lang=${lang}`, auth);
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.match(pdf.headers.get('content-disposition'), /attachment; filename="Medallo-Tour-MT\d{6}-[A-Z2-9]{6}\.pdf"/);
+    const bytes = Buffer.from(await pdf.arrayBuffer());
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(bytes.length > 2000);
+  }
 });

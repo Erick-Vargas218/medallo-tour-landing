@@ -124,6 +124,18 @@ test('Ejemplo obligatorio: Shopping para 2 + Noche para 4', () => {
   assert.equal(cart.total, 620000);
   assert.equal(cart.deposit, 140000);
   assert.equal(cart.balance, 480000);
+  // Tasa de servicio: 7% del anticipo, calculada por servicio.
+  assert.equal(cart.serviceFee, 9800);
+  assert.equal(cart.charge, 149800);
+  assert.deepEqual(cart.items.map(i => [i.serviceFee, i.charge]), [[7000, 107000], [2800, 42800]]);
+});
+
+test('Tasa de servicio: se redondea al peso por servicio', () => {
+  // Santa Fe: 22.000 por persona × 3 = 66.000 → 4.620.
+  const q = quoteItem({ tourId: 'sfe', variantId: tourById('sfe').variants[0].id, people: 3 });
+  assert.equal(q.serviceFee, 4620);
+  assert.equal(q.charge, 70620);
+  assert.equal(q.rate.serviceFeePercent, 7);
 });
 
 test('Carrito mixto y límites del carrito', () => {

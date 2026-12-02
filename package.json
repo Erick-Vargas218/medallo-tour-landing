@@ -14,6 +14,7 @@
     "node": "24.x"
   },
   "dependencies": {
+    "pdf-lib": "^1.17.1",
     "pg": "^8.16.3"
   },
   "devDependencies": {

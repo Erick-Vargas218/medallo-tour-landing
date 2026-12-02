@@ -15,7 +15,8 @@ import { quoteCart, validateItem, CatalogError } from '../../js/catalog.js';
 import { HttpError } from './http.js';
 import { BoldError, validSignature } from './bold.js';
 import { tokenHash, tokenMatches, TOKEN_RE } from './auth.js';
-import { isUniqueViolation } from './db.js';
+import { isUniqueViolation, toBuffer } from './db.js';
+import { isCountry } from '../../js/countries.js';
 
 const OPEN = ['creating', 'active', 'processing'];
 const CREATING_GRACE_MS = 30000;
@@ -120,8 +121,8 @@ export async function createCheckout(ctx, input, origin) {
   // El navegador envía el total que mostró. Si no coincide con el cálculo del
   // servidor, no se cobra: se devuelve la cotización vigente.
   const expected = input.expected || {};
-  if (expected.total !== quote.total || expected.deposit !== quote.deposit) {
-    throw new HttpError(409, 'PRICE_CHANGED', { quote: { total: quote.total, deposit: quote.deposit, balance: quote.balance } });
+  if (expected.total !== quote.total || expected.deposit !== quote.deposit || expected.charge !== quote.charge) {
+    throw new HttpError(409, 'PRICE_CHANGED', { quote: { total: quote.total, deposit: quote.deposit, serviceFee: quote.serviceFee, charge: quote.charge, balance: quote.balance } });
   }
 
   const tHash = tokenHash(input.accessToken);
@@ -136,18 +137,18 @@ export async function createCheckout(ctx, input, origin) {
     try {
       await db.transaction(async q => {
         await q.query(`INSERT INTO orders (id, reference, idempotency_key, request_hash, token_hash, env, lang, customer_name, customer_phone,
-          policy_version, catalog_version, total, deposit, balance, currency, deposit_status, created_at, updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'COP','pending',$15,$15)`,
+          policy_version, catalog_version, total, deposit, balance, service_fee, currency, deposit_status, created_at, updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$16,'COP','pending',$15,$15)`,
         [id, orderReference(now), key, requestHash, tHash, config.boldEnv, lang, customer.name, customer.phone,
-          config.policyVersion, quote.catalogVersion, quote.total, quote.deposit, quote.balance, now]);
+          config.policyVersion, quote.catalogVersion, quote.total, quote.deposit, quote.balance, now, quote.serviceFee]);
         for (const [position, item] of quote.items.entries()) {
           await q.query(`INSERT INTO order_items (id, order_id, position, tour_id, variant_id, people, service_date, service_time, pickup, flight,
-            notes, rate, total, deposit, balance, booking_status, balance_status, refund_status, updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending_review','pending','none',$16)`,
+            notes, rate, total, deposit, balance, service_fee, booking_status, balance_status, refund_status, updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$17,'pending_review','pending','none',$16)`,
           [randomUUID(), id, position, item.tourId, item.variantId, item.people, item.date, item.time, item.pickup, item.flight,
-            item.notes, JSON.stringify(item.rate), item.total, item.deposit, item.balance, now]);
+            item.notes, JSON.stringify(item.rate), item.total, item.deposit, item.balance, now, item.serviceFee]);
         }
-        await audit(q, now, id, 'cliente', 'order_created', { total: quote.total, deposit: quote.deposit, items: quote.items.length });
+        await audit(q, now, id, 'cliente', 'order_created', { total: quote.total, deposit: quote.deposit, serviceFee: quote.serviceFee, items: quote.items.length });
       });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
@@ -206,10 +207,12 @@ async function createAttempt(ctx, order, origin) {
   const { rows } = await db.query('SELECT COALESCE(MAX(seq), 0) AS s FROM payment_attempts WHERE order_id=$1', [order.id]);
   const seq = Number(rows[0].s) + 1;
   const attempt = { id: randomUUID(), reference: `${order.reference}-${seq}`, expiresAt: now + config.linkMinutes * 60000 };
+  // Se cobra el anticipo más la tasa de servicio.
+  const amount = order.deposit + (order.service_fee || 0);
   try {
     await db.query(`INSERT INTO payment_attempts (id, order_id, seq, reference, env, amount, status, expires_at, created_at, updated_at)
       VALUES ($1,$2,$3,$4,$5,$6,'creating',$7,$8,$8)`,
-    [attempt.id, order.id, seq, attempt.reference, order.env, order.deposit, attempt.expiresAt, now]);
+    [attempt.id, order.id, seq, attempt.reference, order.env, amount, attempt.expiresAt, now]);
   } catch (error) {
     if (isUniqueViolation(error)) return { state: 'in_progress' };
     throw error;
@@ -217,7 +220,7 @@ async function createAttempt(ctx, order, origin) {
   let link;
   try {
     link = await bold.createLink({
-      amount: order.deposit,
+      amount,
       reference: attempt.reference,
       description: `Anticipo Medallo Tour ${order.reference}`,
       expiresAt: attempt.expiresAt,
@@ -398,7 +401,7 @@ function itemView(i) {
   return {
     id: i.id, tourId: i.tour_id, variantId: i.variant_id, tourName: rate.tourName, variantName: rate.variantName, mode: rate.mode,
     people: i.people, date: i.service_date, time: i.service_time, pickup: i.pickup, flight: i.flight, notes: i.notes,
-    total: i.total, deposit: i.deposit, balance: i.balance,
+    total: i.total, deposit: i.deposit, balance: i.balance, serviceFee: i.service_fee || 0,
     bookingStatus: i.booking_status, balanceStatus: i.balance_status, balanceCollected: i.balance_collected,
     refundStatus: i.refund_status, refundAmount: i.refund_amount
   };
@@ -428,7 +431,9 @@ export async function customerOrder(ctx, id, token) {
     id: order.id, reference: order.reference, createdAt: order.created_at, lang: order.lang, env: order.env,
     status: orderStatus(order, items), depositStatus: order.deposit_status,
     total: order.total, deposit: order.deposit, balance: order.balance, currency: order.currency,
-    customerName: order.customer_name,
+    serviceFee: order.service_fee || 0, charge: order.deposit + (order.service_fee || 0),
+    customerName: order.customer_name, policyVersion: order.policy_version,
+    travelers: order.deposit_status === 'paid' ? travelerSummary(await travelerRows(db, id), items) : null,
     canPay: order.deposit_status === 'pending' && (!open || open.status !== 'creating'),
     lastPayment,
     items: items.map(itemView)
@@ -443,6 +448,91 @@ export async function payExisting(ctx, id, token, origin) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Viajeros (se completan después de pagar el anticipo)                */
+/* ------------------------------------------------------------------ */
+
+export const PHOTO_MAX_BYTES = Math.floor(2.5 * 1024 * 1024);
+
+// Viajeros que necesita la orden: el servicio con más personas.
+export const requiredTravelers = items => Math.max(0, ...items.filter(i => i.booking_status !== 'cancelled').map(i => i.people));
+
+async function travelerRows(db, orderId) {
+  return (await db.query(`SELECT id, position, full_name, nationality, birth_date, photo_mime, photo_size, consent_version, consent_at, updated_at
+    FROM travelers WHERE order_id=$1 ORDER BY position`, [orderId])).rows;
+}
+
+export function travelerSummary(rows, items) {
+  const required = requiredTravelers(items);
+  return {
+    required,
+    complete: rows.filter(r => r.position < required && r.photo_size > 0).length,
+    list: rows.map(r => ({ position: r.position, name: r.full_name, nationality: r.nationality, birthDate: r.birth_date,
+      hasPhoto: r.photo_size > 0, updatedAt: r.updated_at }))
+  };
+}
+
+function travelerName(value) {
+  const text = typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  if (text.length < 3 || text.length > 100) throw new HttpError(422, 'INVALID_TRAVELER', { field: 'name' });
+  return text;
+}
+
+function birthDate(value, now) {
+  const today = new Date(now - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const ok = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) === value && value >= '1900-01-01' && value <= today;
+  if (!ok) throw new HttpError(422, 'INVALID_TRAVELER', { field: 'birthDate' });
+  return value;
+}
+
+// Acepta una imagen JPG o PNG en data URL. El tipo se toma del contenido, no del nombre.
+export function decodePhoto(value) {
+  const m = typeof value === 'string' && value.match(/^data:image\/(?:jpeg|jpg|png);base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!m) throw new HttpError(422, 'INVALID_PHOTO');
+  const bytes = Buffer.from(m[1], 'base64');
+  if (bytes.length > PHOTO_MAX_BYTES) throw new HttpError(413, 'PHOTO_TOO_LARGE');
+  const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (!jpeg && !png) throw new HttpError(422, 'INVALID_PHOTO');
+  return { bytes, mime: jpeg ? 'image/jpeg' : 'image/png' };
+}
+
+export async function saveTraveler(ctx, id, token, input) {
+  const { db, config } = ctx;
+  const now = ctx.now();
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'ORDER_NOT_FOUND');
+  const order = await getOrder(db, id);
+  if (!order || !tokenMatches(token, order.token_hash)) throw new HttpError(404, 'ORDER_NOT_FOUND');
+  if (order.deposit_status !== 'paid') throw new HttpError(409, 'DEPOSIT_NOT_PAID');
+  const items = await getItems(db, id);
+  const required = requiredTravelers(items);
+  const position = input.position;
+  if (!Number.isSafeInteger(position) || position < 0 || position >= required) throw new HttpError(422, 'INVALID_TRAVELER', { field: 'position' });
+  if (input.consent !== true) throw new HttpError(422, 'CONSENT_REQUIRED');
+  const name = travelerName(input.name);
+  if (!isCountry(input.nationality)) throw new HttpError(422, 'INVALID_TRAVELER', { field: 'nationality' });
+  const born = birthDate(input.birthDate, now);
+  const photo = input.photo ? decodePhoto(input.photo) : null;
+
+  await db.transaction(async q => {
+    const existing = (await q.query('SELECT id, photo_size FROM travelers WHERE order_id=$1 AND position=$2', [id, position])).rows[0];
+    if (!photo && !(existing && existing.photo_size > 0)) throw new HttpError(422, 'PHOTO_REQUIRED');
+    if (existing) {
+      await q.query(`UPDATE travelers SET full_name=$2, nationality=$3, birth_date=$4, consent_version=$5, consent_at=$6, updated_at=$6
+        ${photo ? ', photo=$7, photo_mime=$8, photo_size=$9' : ''} WHERE id=$1`,
+      [existing.id, name, input.nationality, born, config.policyVersion, now, ...(photo ? [photo.bytes, photo.mime, photo.bytes.length] : [])]);
+    } else {
+      await q.query(`INSERT INTO travelers (id, order_id, position, full_name, nationality, birth_date, photo_mime, photo, photo_size,
+        consent_version, consent_at, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$11)`,
+      [randomUUID(), id, position, name, input.nationality, born, photo.mime, photo.bytes, photo.bytes.length, config.policyVersion, now]);
+    }
+    // El historial no guarda datos personales del viajero.
+    await audit(q, now, id, 'cliente', 'traveler_saved', { traveler: position + 1, photo: Boolean(photo) });
+  });
+  return travelerSummary(await travelerRows(db, id), items);
+}
+
+/* ------------------------------------------------------------------ */
 /* Operación                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -454,12 +544,15 @@ export async function adminList(ctx, filter = 'all') {
   const items = (await db.query(`SELECT * FROM order_items WHERE order_id IN (${params}) ORDER BY position`, orders.map(o => o.id))).rows;
   const byOrder = new Map(orders.map(o => [o.id, []]));
   for (const item of items) byOrder.get(item.order_id).push(item);
+  const done = new Map((await db.query(`SELECT order_id, position, photo_size FROM travelers WHERE order_id IN (${params})`, orders.map(o => o.id))).rows
+    .reduce((acc, r) => { if (!acc.has(r.order_id)) acc.set(r.order_id, []); acc.get(r.order_id).push(r); return acc; }, new Map()));
   return orders.map(o => {
     const its = byOrder.get(o.id);
     return {
       id: o.id, reference: o.reference, createdAt: o.created_at, env: o.env, customerName: o.customer_name, customerPhone: o.customer_phone,
       status: orderStatus(o, its), depositStatus: o.deposit_status, flags: parseFlags(o.flags),
-      total: o.total, deposit: o.deposit, balance: o.balance,
+      total: o.total, deposit: o.deposit, balance: o.balance, serviceFee: o.service_fee || 0,
+      travelers: (() => { const t = travelerSummary(done.get(o.id) || [], its); return { required: t.required, complete: t.complete }; })(),
       firstDate: its.map(i => i.service_date).sort()[0] || null,
       items: its.map(i => ({ tourId: i.tour_id, date: i.service_date, people: i.people, bookingStatus: i.booking_status, balanceStatus: i.balance_status, refundStatus: i.refund_status }))
     };
@@ -480,12 +573,14 @@ export async function adminOrder(ctx, id) {
   const attempts = await getAttempts(db, id);
   const events = (await db.query('SELECT * FROM payment_events WHERE order_id=$1 ORDER BY created_at', [id])).rows;
   const log = (await db.query('SELECT * FROM audit_log WHERE order_id=$1 ORDER BY created_at, id', [id])).rows;
+  const travelers = travelerSummary(await travelerRows(db, id), items);
   return {
     id: order.id, reference: order.reference, version: order.version, env: order.env, lang: order.lang,
     createdAt: order.created_at, paidAt: order.paid_at, customerName: order.customer_name, customerPhone: order.customer_phone,
     policyVersion: order.policy_version, catalogVersion: order.catalog_version,
     status: orderStatus(order, items), depositStatus: order.deposit_status, flags: parseFlags(order.flags),
     total: order.total, deposit: order.deposit, balance: order.balance,
+    serviceFee: order.service_fee || 0, charge: order.deposit + (order.service_fee || 0), travelers,
     items: items.map(i => ({ ...itemView(i), rate: JSON.parse(i.rate) })),
     attempts: attempts.map(a => ({ id: a.id, seq: a.seq, reference: a.reference, status: a.status, amount: a.amount, link: a.bold_link,
       paymentId: a.bold_payment_id, lastResult: a.last_result, expiresAt: a.expires_at, lastSyncedAt: a.last_synced_at, createdAt: a.created_at,
@@ -516,7 +611,7 @@ export async function adminAction(ctx, user, input) {
   const { db } = ctx;
   const action = input.action;
   if (action === 'sync_payment') return adminSync(ctx, user, input.orderId);
-  if (![...ITEM_ACTIONS, 'add_note'].includes(action)) throw new HttpError(422, 'UNKNOWN_ACTION');
+  if (![...ITEM_ACTIONS, 'add_note', 'purge_passports'].includes(action)) throw new HttpError(422, 'UNKNOWN_ACTION');
   if (!Number.isSafeInteger(input.expectedVersion)) throw new HttpError(422, 'VERSION_REQUIRED');
   const now = ctx.now();
 
@@ -530,6 +625,12 @@ export async function adminAction(ctx, user, input) {
     const order = (await q.query('SELECT * FROM orders WHERE id=$1', [input.orderId])).rows[0];
     if (action === 'add_note') {
       await audit(q, now, order.id, user.name, 'note', { note: note(input.note, true) });
+      return;
+    }
+    if (action === 'purge_passports') {
+      // Borra las fotos (se conservan nombre, nacionalidad y fecha de nacimiento).
+      const r = await q.query('UPDATE travelers SET photo=NULL, photo_mime=NULL, photo_size=0, updated_at=$2 WHERE order_id=$1 AND photo_size>0', [order.id, now]);
+      await audit(q, now, order.id, user.name, 'passports_purged', { photos: r.rowCount, note: note(input.note, false) });
       return;
     }
     const item = (await q.query('SELECT * FROM order_items WHERE id=$1 AND order_id=$2', [input.itemId, order.id])).rows[0];
@@ -572,9 +673,10 @@ export async function adminAction(ctx, user, input) {
       case 'record_refund': {
         if (!paid && order.deposit_status !== 'voided') throw new HttpError(409, 'DEPOSIT_NOT_PAID');
         if (!REFUND_METHODS.includes(input.method)) throw new HttpError(422, 'INVALID_METHOD');
-        const amount = positiveAmount(input.amount, item.deposit - item.refund_amount);
+        // Se puede devolver hasta lo pagado por el servicio: anticipo + tasa de servicio.
+        const amount = positiveAmount(input.amount, item.deposit + (item.service_fee || 0) - item.refund_amount);
         const refunded = item.refund_amount + amount;
-        return set({ refund_amount: refunded, refund_status: refunded === item.deposit ? 'refunded' : 'partial' },
+        return set({ refund_amount: refunded, refund_status: refunded >= item.deposit ? 'refunded' : 'partial' },
           { amount, method: input.method, refunded, note: note(input.note, true) });
       }
       case 'decline_refund': {
@@ -598,4 +700,29 @@ async function adminSync(ctx, user, orderId) {
     await db.transaction(q => audit(q, ctx.now(), orderId, user.name, 'payment_synced', { results }));
   }
   return adminOrder(ctx, orderId);
+}
+
+// Foto del pasaporte para operación. Solo operadores; cada consulta queda en el historial.
+export async function adminPassport(ctx, user, orderId, position) {
+  if (user.role !== 'operator') throw new HttpError(403, 'FORBIDDEN');
+  const pos = Number(position);
+  if (typeof orderId !== 'string' || !Number.isSafeInteger(pos)) throw new HttpError(404, 'NOT_FOUND');
+  const row = (await ctx.db.query('SELECT photo, photo_mime FROM travelers WHERE order_id=$1 AND position=$2 AND photo_size>0', [orderId, pos])).rows[0];
+  if (!row) throw new HttpError(404, 'NOT_FOUND');
+  await ctx.db.transaction(q => audit(q, ctx.now(), orderId, user.name, 'passport_viewed', { traveler: pos + 1 }));
+  return { mime: row.photo_mime, bytes: toBuffer(row.photo) };
+}
+
+// Datos del comprobante PDF. Solo para órdenes con anticipo pagado (o anulado).
+export async function pdfData(ctx, id, token) {
+  const view = await customerOrder(ctx, id, token);
+  if (!['paid', 'voided'].includes(view.depositStatus)) throw new HttpError(409, 'DEPOSIT_NOT_PAID');
+  const order = await getOrder(ctx.db, id);
+  const paid = order.paid_attempt_id ? await getAttempt(ctx.db, order.paid_attempt_id) : null;
+  return {
+    order: { ...view, customerPhone: order.customer_phone, paidAt: order.paid_at },
+    items: view.items,
+    travelers: view.travelers,
+    paidAttempt: paid ? { reference: paid.reference, paymentId: paid.bold_payment_id } : null
+  };
 }

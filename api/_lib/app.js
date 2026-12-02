@@ -3,11 +3,13 @@ import { CATALOG_VERSION } from '../../js/catalog.js';
 import { HttpError, reply, jsonBody, requireSameOrigin, requestOrigin, cookies, clientKey, endpoint } from './http.js';
 import { createSession, readSession, sessionCookie, verifyPassword, SESSION_COOKIE } from './auth.js';
 import {
-  createCheckout, customerOrder, payExisting, handleWebhook,
-  adminList, adminOrder, adminAction, rateLimit
+  createCheckout, customerOrder, payExisting, handleWebhook, saveTraveler, pdfData,
+  adminList, adminOrder, adminAction, adminPassport, rateLimit
 } from './orders.js';
+import { orderPdf } from './pdf.js';
 
 const MIN = 60000;
+const PRIVATE = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' };
 
 function bearer(request) {
   const value = request.headers.get('authorization') || '';
@@ -53,6 +55,25 @@ export function createApp({ db: getDb, config, bold, now = Date.now }) {
       return reply(await payExisting(ctx, input.id, bearer(request), origin));
     },
 
+    // Datos de un viajero (después del pago). Incluye la foto del pasaporte (máx. 2,5 MB).
+    async 'POST /api/traveler'(request) {
+      requireSameOrigin(request, config);
+      const ctx = await context();
+      await rateLimit(ctx.db, 'traveler:' + clientKey(request), 60, 10 * MIN, now());
+      const input = await jsonBody(request, 4 * 1024 * 1024);
+      return reply(await saveTraveler(ctx, input.id, bearer(request), input));
+    },
+
+    async 'GET /api/order-pdf'(request, url) {
+      const ctx = await context();
+      await rateLimit(ctx.db, 'pdf:' + clientKey(request), 30, 10 * MIN, now());
+      const data = await pdfData(ctx, url.searchParams.get('id'), bearer(request));
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : (url.searchParams.get('lang') === 'es' ? 'es' : data.order.lang);
+      const bytes = await orderPdf({ ...data, lang, now: now() });
+      return new Response(bytes, { status: 200, headers: { ...PRIVATE, 'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="Medallo-Tour-${data.order.reference}.pdf"` } });
+    },
+
     // Bold envía el cuerpo original; la firma se valida sobre ese texto exacto.
     async 'POST /api/bold-webhook'(request) {
       const raw = await request.text();
@@ -93,6 +114,13 @@ export function createApp({ db: getDb, config, bold, now = Date.now }) {
     async 'GET /api/admin/order'(request, url) {
       requireAdmin(request);
       return reply(await adminOrder(await context(), url.searchParams.get('id')));
+    },
+
+    async 'GET /api/admin/passport'(request, url) {
+      const user = requireAdmin(request);
+      const photo = await adminPassport(await context(), user, url.searchParams.get('order'), url.searchParams.get('n'));
+      return new Response(photo.bytes, { status: 200, headers: { ...PRIVATE, 'Content-Type': photo.mime, 'Content-Disposition': 'inline',
+        'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" } });
     },
 
     async 'POST /api/admin/action'(request) {

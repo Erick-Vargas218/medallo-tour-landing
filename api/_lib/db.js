@@ -22,6 +22,7 @@ export const SCHEMA = [
     total INTEGER NOT NULL,
     deposit INTEGER NOT NULL,
     balance INTEGER NOT NULL,
+    service_fee INTEGER NOT NULL DEFAULT 0,
     currency TEXT NOT NULL,
     deposit_status TEXT NOT NULL,
     paid_attempt_id TEXT,
@@ -47,6 +48,7 @@ export const SCHEMA = [
     total INTEGER NOT NULL,
     deposit INTEGER NOT NULL,
     balance INTEGER NOT NULL,
+    service_fee INTEGER NOT NULL DEFAULT 0,
     booking_status TEXT NOT NULL,
     balance_status TEXT NOT NULL,
     balance_collected INTEGER NOT NULL DEFAULT 0,
@@ -100,6 +102,25 @@ export const SCHEMA = [
     counter INTEGER NOT NULL,
     expires_at BIGINT NOT NULL
   )`,
+  // Viajeros de la reserva. La foto del pasaporte es un dato sensible: solo la
+  // lee el servidor (operación con usuario autorizado) y cada consulta queda registrada.
+  `CREATE TABLE IF NOT EXISTS travelers (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id),
+    position INTEGER NOT NULL,
+    full_name TEXT NOT NULL,
+    nationality TEXT NOT NULL,
+    birth_date TEXT NOT NULL,
+    photo_mime TEXT,
+    photo __BINARY__,
+    photo_size INTEGER NOT NULL DEFAULT 0,
+    consent_version TEXT NOT NULL,
+    consent_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    UNIQUE (order_id, position)
+  )`,
+  'CREATE INDEX IF NOT EXISTS travelers_order_idx ON travelers(order_id)',
   'CREATE INDEX IF NOT EXISTS orders_created_idx ON orders(created_at)',
   'CREATE INDEX IF NOT EXISTS items_order_idx ON order_items(order_id)',
   'CREATE INDEX IF NOT EXISTS attempts_order_idx ON payment_attempts(order_id)',
@@ -107,7 +128,13 @@ export const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS audit_order_idx ON audit_log(order_id)'
 ];
 
-const TABLES = ['orders', 'order_items', 'payment_attempts', 'payment_events', 'audit_log', 'rate_limits'];
+const TABLES = ['orders', 'order_items', 'payment_attempts', 'payment_events', 'audit_log', 'rate_limits', 'travelers'];
+
+// Columnas agregadas después de la primera versión (bases ya creadas).
+const ADDED_COLUMNS = [
+  ['orders', 'service_fee', 'INTEGER NOT NULL DEFAULT 0'],
+  ['order_items', 'service_fee', 'INTEGER NOT NULL DEFAULT 0']
+];
 
 // Supabase publica el esquema public por su API (roles anon/authenticated).
 // RLS sin políticas y sin permisos deja las tablas solo para el servidor,
@@ -124,9 +151,20 @@ export const POSTGRES_HARDENING = [
 ];
 
 export async function initialize(db) {
-  for (const sql of SCHEMA) await db.query(sql);
+  const binary = db.dialect === 'postgres' ? 'BYTEA' : 'BLOB';
+  for (const sql of SCHEMA) await db.query(sql.replace('__BINARY__', binary));
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    if (db.dialect === 'postgres') await db.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type}`);
+    else {
+      const cols = (await db.query(`SELECT name FROM pragma_table_info('${table}')`)).rows.map(r => r.name);
+      if (!cols.includes(column)) await db.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+  }
   if (db.dialect === 'postgres') for (const sql of POSTGRES_HARDENING) await db.query(sql);
 }
+
+// pg devuelve Buffer; SQLite y PGlite, Uint8Array.
+export const toBuffer = value => (value == null ? null : Buffer.isBuffer(value) ? value : Buffer.from(value));
 
 // Con DATABASE_CA_CERT (certificado de Supabase en PEM) la conexión usa TLS
 // verificando el servidor. Se quitan los parámetros ssl* de la URL porque pg
