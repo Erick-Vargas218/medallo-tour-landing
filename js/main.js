@@ -265,7 +265,7 @@
 
   var SHARED_BOOKING_TERMS = [
     ['Reserva por WhatsApp o en línea pagando solo el anticipo; el saldo se paga el día del tour.', 'Book on WhatsApp or online by paying only the deposit; the balance is paid on the day of the tour.'],
-    ['Cancelación gratis hasta 24 horas antes.', 'Free cancellation up to 24 hours before the tour.'],
+    ['Cancelación con devolución del anticipo hasta 24 horas antes.', 'Deposit refunded if you cancel up to 24 hours before the tour.'],
     ['Atención 24/7 por WhatsApp.', '24/7 support on WhatsApp.']
   ];
 

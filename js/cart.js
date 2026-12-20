@@ -257,7 +257,8 @@ function policyList() {
     L('Después del pago te pediremos los datos de cada viajero (nombre, nacionalidad, fecha de nacimiento y foto del pasaporte), que exigen las autoridades para operar los tours.', 'After payment we will ask for each traveler’s details (name, nationality, date of birth and passport photo), which the authorities require to run the tours.'),
     L('Tu reserva queda pendiente de confirmación: nuestro equipo revisa cada servicio y te escribe por WhatsApp para confirmarlo o coordinar ajustes.', 'Your booking stays pending until our team reviews each service and contacts you on WhatsApp to confirm it or arrange changes.'),
     L('Si no podemos confirmar un servicio, te ofrecemos otra fecha o la devolución de su anticipo.', 'If we cannot confirm a service, we will offer another date or a refund of its deposit.'),
-    L('Los cambios y cancelaciones se rigen por las condiciones de cada servicio; consúltalas por WhatsApp.', 'Changes and cancellations follow each service’s conditions; ask us on WhatsApp.')
+    L('Si cancelas hasta 24 horas antes del servicio, te devolvemos su anticipo; con menos tiempo o si no te presentas, no se devuelve. La tasa de servicio no se devuelve, salvo que la ley lo exija.', 'If you cancel up to 24 hours before the service, we refund its deposit; with less notice or if you do not show up, it is not refunded. The service fee is not refunded unless the law requires it.'),
+    L('Puedes cambiar la fecha sin costo hasta 48 horas antes, según la disponibilidad de los próximos tours.', 'You can change the date free of charge up to 48 hours before, subject to availability of upcoming tours.')
   ];
 }
 

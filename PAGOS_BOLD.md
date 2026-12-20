@@ -17,9 +17,10 @@ saldo se cobra en persona (efectivo o datáfono).
 | Órdenes, intentos de pago, webhook (`api/`) | Implementado y probado con el simulador y con pruebas automáticas. |
 | Página privada de la orden (`pedido.html`) | Implementada. |
 | Operación (`operacion.html`) | Implementada. |
-| Conexión real con Bold | **Pendiente**: no hay llaves configuradas; no se ha probado contra el sandbox de Bold. |
-| Base de datos de Vercel | **Pendiente**: no hay `DATABASE_URL` configurada. |
-| Producción | **Bloqueada** hasta completar la lista de la sección 6. |
+| Conexión real con Bold | **Preview**: configurada con el sandbox de Bold. **Production**: pendiente (llaves de producción). |
+| Base de datos | **Preview**: Supabase de pruebas. **Production**: pendiente (proyecto de Supabase propio). |
+| Términos y condiciones | Versión final `2026-12-20` (ver abajo). |
+| Producción | **Bloqueada** hasta completar la lista de la sección 6. A 19-dic-2026 Production no tiene variables en Vercel. |
 
 ## Cambios del 1 de diciembre de 2026
 
@@ -37,12 +38,31 @@ saldo se cobra en persona (efectivo o datáfono).
 - **PDF de la reserva** (`/api/order-pdf`, `api/_lib/pdf.js`): disponible con el
   anticipo pagado, en ES/EN. No incluye fotos ni fechas de nacimiento. Nunca dice
   “confirmada” si operación no confirmó.
-- **Términos y condiciones** (`terminos.html`): borrador ES/EN con la política de
-  tratamiento de datos. Los puntos `POR DEFINIR` deben decidirse y un abogado debe
-  revisar el texto antes de producción. Versión del borrador: `borrador-2026-12-01`
-  (`BOOKING_POLICY_VERSION`).
-- Pendiente con Bold: confirmar si su comisión se reintegra en anulaciones y
-  devoluciones (define si la tasa de servicio se devuelve).
+- **Términos y condiciones** (`terminos.html`): ES/EN con la política de tratamiento
+  de datos. Ver “Cambios del 20 de diciembre de 2026” para la versión vigente.
+
+## Cambios del 20 de diciembre de 2026
+
+- **Términos y condiciones definitivos**, versión `2026-12-20`. En producción,
+  `BOOKING_POLICY_VERSION` debe ser exactamente `2026-12-20`. Si se edita el texto de
+  los términos, se sube la versión (cada reserva guarda la versión que aceptó).
+- **Política de cancelación y devoluciones**:
+  - Cancelación hasta 24 horas antes del servicio: se devuelve el anticipo del servicio.
+    Con menos tiempo o sin presentarse (no show): no se devuelve.
+  - Cambio de fecha sin costo hasta 48 horas antes, según disponibilidad.
+  - Si Medallo Tour cancela o hay fuerza mayor: otra fecha o devolución del anticipo.
+  - **La tasa de servicio no se devuelve**, salvo que la ley exija devolver todo lo
+    pagado (retracto, art. 47 de la Ley 1480). Por eso en operación, al registrar una
+    devolución, el valor sugerido es solo el anticipo; el máximo permitido incluye la
+    tasa únicamente para el caso de retracto.
+  - Plazo estimado de devolución: hasta 15 días hábiles.
+- **Datos de la empresa y contacto**: VAGU DIGITAL S.A.S., correo
+  `admin@medallotour.com`.
+- **Seguro**: los términos dicen que todos los servicios incluyen un seguro para las
+  personas que participan, según las condiciones de la póliza.
+- **Texto del carrito** (`policyList` en `js/cart.js`) y línea de las fichas de Santa
+  Fe, Río Claro y Coffee Tour (`js/main.js`) alineados con esta política. Los
+  términos ya no tienen aviso de borrador ni `noindex`.
 
 ## 1. Cómo funciona
 
@@ -195,12 +215,11 @@ Puntos de la documentación de Bold que deben confirmarse en el sandbox:
 - [ ] Variables de Production completas (`/operacion.html` muestra lo que falte).
 - [ ] Webhook de producción registrado y probado con un pago real de bajo valor y su
       anulación/devolución.
-- [ ] Condiciones de reserva aprobadas (texto en `js/cart.js`, `policyList`) y
-      `BOOKING_POLICY_VERSION` definido. Hoy dicen: anticipo ahora, saldo presencial,
-      confirmación por el equipo, y **si no se confirma un servicio se ofrece otra fecha
-      o la devolución de su anticipo** — confirmar que es la política deseada.
-- [ ] Revisar la línea “Cancelación gratis hasta 24 horas antes” de Santa Fe, Río Claro
-      y Coffee: aclarar si el anticipo se devuelve.
+- [x] Condiciones de reserva aprobadas (términos `2026-12-20`, texto de `policyList` en
+      `js/cart.js` alineado). Falta solo definir `BOOKING_POLICY_VERSION=2026-12-20` en
+      Production.
+- [x] Línea de cancelación de Santa Fe, Río Claro y Coffee: ahora dice “Cancelación con
+      devolución del anticipo hasta 24 horas antes”.
 - [ ] Personas de operación con su propio usuario (`ADMIN_USERS`).
 - [ ] `PAYMENTS_ENABLED=true` en Production.
 
