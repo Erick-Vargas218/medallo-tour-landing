@@ -17,10 +17,10 @@ saldo se cobra en persona (efectivo o datáfono).
 | Órdenes, intentos de pago, webhook (`api/`) | Implementado y probado con el simulador y con pruebas automáticas. |
 | Página privada de la orden (`pedido.html`) | Implementada. |
 | Operación (`operacion.html`) | Implementada. |
-| Conexión real con Bold | **Preview**: configurada con el sandbox de Bold. **Production**: pendiente (llaves de producción). |
-| Base de datos | **Preview**: Supabase de pruebas. **Production**: pendiente (proyecto de Supabase propio). |
+| Conexión real con Bold | **Preview**: configurada con el sandbox de Bold. **Production**: llaves de producción cargadas en Vercel (20-dic-2026); webhook de producción registrado en Bold. Falta el pago real de bajo valor. |
+| Base de datos | Preview y Production **comparten** el proyecto de Supabase `medallo-tour-preview` (plan Pro, respaldos diarios). Cada orden guarda su ambiente (`env`) y el servidor rechaza pagos de otro ambiente. |
 | Términos y condiciones | Versión final `2026-12-20` (ver abajo). |
-| Producción | **Bloqueada** hasta completar la lista de la sección 6. A 19-dic-2026 Production no tiene variables en Vercel. |
+| Producción | **Variables completas (12/12) con `PAYMENTS_ENABLED=false`.** Los pagos se activan al final de la lista de la sección 6. |
 
 ## Cambios del 1 de diciembre de 2026
 
@@ -145,8 +145,8 @@ repositorio ni al chat.
 
 | Variable | Preview (pruebas) | Production |
 |---|---|---|
-| `DATABASE_URL` | Base PostgreSQL de pruebas | Base PostgreSQL de producción (distinta) |
-| `DATABASE_CA_CERT` | Certificado de Supabase (PEM) | Igual (del proyecto de producción) |
+| `DATABASE_URL` | Base PostgreSQL (Supabase `medallo-tour-preview`) | La misma base (ver nota abajo) |
+| `DATABASE_CA_CERT` | Certificado de Supabase (PEM) | Igual |
 | `APP_ORIGIN` | opcional (se agrega el dominio del preview) | `https://www.medallotour.com` (y la variante sin www si se usa) |
 | `PAYMENTS_ENABLED` | `true` | `false` hasta completar la sección 6 |
 | `BOLD_ENV` | `test` | `production` (obligatorio; producción rechaza `test`) |
@@ -158,8 +158,35 @@ repositorio ni al chat.
 | `ADMIN_USERS` | `usuario:operator:hash;…` | igual (una entrada por persona) |
 | `ADMIN_SESSION_SECRET` | 32+ caracteres aleatorios | otro valor distinto |
 
-Base de datos: un proyecto de **Supabase** por ambiente (Preview y Production
-separados), región East US (North Virginia), cerca de las funciones de Vercel (`iad1`).
+Base de datos: Preview y Production usan **el mismo proyecto de Supabase**
+(`medallo-tour-preview`, región East US, cerca de las funciones de Vercel `iad1`). Se
+decidió así para no pagar un segundo proyecto. Consecuencias a tener en cuenta:
+
+- Las órdenes de prueba y las reales quedan en las mismas tablas, separadas por la
+  columna `env` (`test` / `production`). El servidor rechaza pagar una orden de otro
+  ambiente (`ENVIRONMENT_MISMATCH`), pero `/operacion.html` las muestra juntas.
+- Antes de activar `PAYMENTS_ENABLED=true` se borran las órdenes con `env = 'test'`
+  (SQL abajo, en el SQL Editor de Supabase) y se comprueba con
+  `SELECT env, count(*) FROM orders GROUP BY env;`, que no debe devolver filas.
+- Después de salir a producción, quita `DATABASE_URL` y `DATABASE_CA_CERT` de Preview o
+  pon `PAYMENTS_ENABLED=false` en Preview, para que las pruebas de ramas no ensucien la
+  base real. Las pruebas locales se hacen con `npm run dev` (simulador de Bold + SQLite).
+- Las 9 órdenes de prueba existentes al 20-dic-2026 se borran en ese paso.
+
+SQL de limpieza de pruebas (solo borra filas con `env = 'test'`; ejecútalo una sola vez,
+antes de activar los pagos, y nunca después de haber recibido pagos reales sin revisar
+el resultado de `SELECT env, count(*) FROM orders GROUP BY env;`):
+
+```sql
+BEGIN;
+DELETE FROM travelers        WHERE order_id IN (SELECT id FROM orders WHERE env = 'test');
+DELETE FROM audit_log        WHERE order_id IN (SELECT id FROM orders WHERE env = 'test');
+DELETE FROM payment_attempts WHERE order_id IN (SELECT id FROM orders WHERE env = 'test');
+DELETE FROM payment_events   WHERE order_id IN (SELECT id FROM orders WHERE env = 'test') OR order_id IS NULL;
+DELETE FROM order_items      WHERE order_id IN (SELECT id FROM orders WHERE env = 'test');
+DELETE FROM orders           WHERE env = 'test';
+COMMIT;
+```
 
 - `DATABASE_URL`: Connect › **Transaction pooler** (puerto 6543), con la contraseña de la base.
 - `DATABASE_CA_CERT`: Database Settings › SSL Configuration › Download certificate
@@ -185,7 +212,9 @@ En el panel de Bold (cuenta de Medallo Tour) › Integraciones:
    (la documentación dice nanosegundos, pero sus ejemplos parecen milisegundos) y que la
    referencia devuelta es la enviada.
 3. **Webhook de producción**: `https://www.medallotour.com/api/bold-webhook`, eventos de
-   venta y anulación.
+   venta y anulación. **Registrado el 20-dic-2026** con “Webhook de prueba” apagado y los
+   eventos Venta aprobada, Venta rechazada y Anulación aprobada. Bold no entregó ninguna
+   clave al crearlo (el código valida con `BOLD_SECRET_KEY`).
 4. **Webhook de pruebas**: Bold permite uno por comercio; las transacciones de prueba no
    lo disparan. Usa “Probar el webhook” (pide la llave de identidad de pruebas del
    Botón de pagos). Ese evento de ejemplo no corresponde a una orden: debe responder 200
@@ -211,16 +240,20 @@ Puntos de la documentación de Bold que deben confirmarse en el sandbox:
 - [ ] Cuenta de Bold correcta (Medallo Tour), Botón de pagos activo y llaves de
       producción activadas/certificadas.
 - [ ] `npm run bold:smoke` correcto con llaves de prueba y recorrido completo en Preview.
-- [ ] Base PostgreSQL de producción creada, `db:init` ejecutado, respaldos activos.
-- [ ] Variables de Production completas (`/operacion.html` muestra lo que falte).
-- [ ] Webhook de producción registrado y probado con un pago real de bajo valor y su
+- [x] Base PostgreSQL de producción: se reutiliza `medallo-tour-preview` (7 tablas ya
+      creadas, plan Pro, respaldos diarios activos).
+- [x] Variables de Production completas (12/12, 20-dic-2026). Falta confirmar con
+      `/operacion.html` después del deploy.
+- [x] Webhook de producción registrado en Bold (20-dic-2026).
+- [ ] Webhook de producción probado con un pago real de bajo valor y su
       anulación/devolución.
+- [ ] Órdenes de prueba (`env = 'test'`) borradas justo antes de activar los pagos.
 - [x] Condiciones de reserva aprobadas (términos `2026-12-20`, texto de `policyList` en
-      `js/cart.js` alineado). Falta solo definir `BOOKING_POLICY_VERSION=2026-12-20` en
-      Production.
+      `js/cart.js` alineado). `BOOKING_POLICY_VERSION=2026-12-20` ya está en Production.
 - [x] Línea de cancelación de Santa Fe, Río Claro y Coffee: ahora dice “Cancelación con
       devolución del anticipo hasta 24 horas antes”.
-- [ ] Personas de operación con su propio usuario (`ADMIN_USERS`).
+- [x] Personas de operación con su propio usuario (`ADMIN_USERS`, tres usuarios con rol
+      `operator`). Falta comprobar el ingreso a `/operacion.html` tras el deploy.
 - [ ] `PAYMENTS_ENABLED=true` en Production.
 
 ## 7. Pendientes del negocio (no se cobran en línea)
