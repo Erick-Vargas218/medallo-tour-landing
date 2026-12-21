@@ -1,4 +1,12 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+node_modules/
+.env*
+!.env.example
+.data/
+coverage/
 
+
+.vercel
+.env*
