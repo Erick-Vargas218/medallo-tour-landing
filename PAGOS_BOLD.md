@@ -258,8 +258,8 @@ Puntos de la documentación de Bold que deben confirmarse en el sandbox:
 
 ## 7. Pendientes del negocio (no se cobran en línea)
 
-- **Chiva Rumbera** (proveedor Pablo, anticipo 25.000/persona): falta el precio total.
-  La tarjeta sigue mostrando 75.000, valor no confirmado con este proveedor.
+- La **Chiva Rumbera** (proveedor Pablo, total 75.000, anticipo 25.000) ya no está aquí:
+  se cobra en línea desde el 20-dic-2026, con recogida y hora opcionales.
 - **Silleteros** y **Tour de Pablo**: falta confirmar proveedor y anticipo.
 - **Parapente**: la tabla del proveedor (350.000 / 20.000) no corresponde a la
   modalidad publicada desde 220.000.
