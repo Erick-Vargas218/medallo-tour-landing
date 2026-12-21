@@ -58,6 +58,14 @@ test('Tarifas por persona de Sercoltour y Maxitours', () => {
   assert.equal(tourById('coffee').provider, 'maxitours');
 });
 
+test('Chiva Rumbera (Pablo): 75.000 por persona, anticipo 25.000, recogida opcional', () => {
+  const q = quoteItem(item('chiva', 2));
+  assert.deepEqual([q.total, q.deposit, q.balance], [150000, 50000, 100000]);
+  assert.equal(tourById('chiva').provider, 'pablo');
+  assert.equal(code(() => quoteItem(item('chiva', 21))), 'INVALID_PEOPLE');
+  assert.equal(code(() => validateItem(item('chiva', 2, { pickup: '' }), NOW)), 'OK', 'sin recogida es válido');
+});
+
 test('Nápoles: variantes Básico y Safari; variante inválida', () => {
   assert.equal(quoteItem(item('nap', 2, { variantId: 'basic' })).total, 518000);
   assert.equal(quoteItem(item('nap', 2, { variantId: 'safari' })).total, 598000);
@@ -75,7 +83,7 @@ test('Límites de personas por servicio', () => {
 });
 
 test('Opciones pendientes no se pueden cobrar', () => {
-  for (const id of ['chiva', 'sil', 'par', 'pab']) {
+  for (const id of ['sil', 'par', 'pab']) {
     assert.equal(tourById(id).bookable, false, id);
     assert.equal(code(() => quoteItem({ tourId: id, people: 2, variantId: 'standard' })), 'OPTION_UNAVAILABLE', id);
   }

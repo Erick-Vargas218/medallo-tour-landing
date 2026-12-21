@@ -151,7 +151,7 @@ test('Checkout: importes manipulados desde el navegador no se cobran', async () 
 test('Checkout: opciones pendientes, fechas inválidas y datos faltantes', async () => {
   const s = await setup();
   const cases = [
-    [[{ tourId: 'chiva', variantId: 'standard', people: 2, date: MON }], 'OPTION_UNAVAILABLE'],
+    [[{ tourId: 'sil', variantId: 'standard', people: 2, date: MON }], 'OPTION_UNAVAILABLE'],
     [[{ tourId: 'par', variantId: 'standard', people: 1, date: MON }], 'OPTION_UNAVAILABLE'],
     [[{ ...SHOP2, date: '2026-11-20' }], 'INVALID_DATE'],
     [[{ ...SHOP2, date: nextDay(0) }], 'UNAVAILABLE_DAY'],
