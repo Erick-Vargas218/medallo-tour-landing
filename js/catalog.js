@@ -4,7 +4,7 @@
 // importes fijos (no porcentajes). Una opción sin reglas completas no se puede
 // cobrar en línea: se mantiene la consulta por WhatsApp.
 
-export const CATALOG_VERSION = '2026-12-01.1';
+export const CATALOG_VERSION = '2026-12-20.1';
 export const CURRENCY = 'COP';
 export const LIMITS = Object.freeze({
   maxItems: 10,          // servicios por orden
@@ -74,9 +74,12 @@ export const TOURS = [
   perPerson('city', t('City Tour', 'City Tour'), 'sercoltour', 75000, 12000),
   perPerson('combo', t('City Tour + Comuna 13', 'City Tour + Comuna 13'), 'sercoltour', 115000, 20000),
   perPerson('gua', t('Tour Guatapé', 'Guatapé Tour'), 'sercoltour', 129000, 30000),
-  // Proveedor elegido: Pablo, anticipo 25.000 por persona. El total con este
-  // proveedor está pendiente de confirmar, así que no se cobra en línea.
-  pending('chiva', t('Chiva Rumbera', 'Chiva Rumbera'), 'total_pending', 'pablo'),
+  // Proveedor: Pablo. Total 75.000 por persona; el anticipo de 25.000 es la
+  // ganancia de Medallo Tour. Salidas 7:00 pm u 8:30 pm; la recogida es opcional
+  // porque el punto de salida habitual es la Calle 70.
+  perPerson('chiva', t('Chiva Rumbera', 'Chiva Rumbera'), 'pablo', 75000, 25000, {
+    fields: { time: 'optional', ...PICKUP_OPT }
+  }),
   perGroup('noche', t('Noche Paisa Tour', 'Noche Paisa Tour'), 'julian', [
     { min: 1, max: 4, total: 340000, deposit: 40000 }
   ], { fields: { time: 'optional', ...PICKUP }, groupNote: t(
